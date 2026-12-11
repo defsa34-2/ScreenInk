@@ -1,0 +1,10 @@
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+/work/
+/outputs/
+settings.xml
+settings.xml.*.bak
+ScreenInk.log*
