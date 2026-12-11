@@ -1,0 +1,275 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace ScreenInk
+{
+    internal static class CaptureOutput
+    {
+        // A non-responsive external window may keep PrintWindow blocked.
+        // Allow at most one outstanding request, with a bounded wait on the UI thread.
+        private static int printing;
+        private static Bitmap TryWindow(IntPtr window,Rectangle area)
+        {
+            if (Interlocked.CompareExchange(ref printing,1,0)!=0) return null;
+            var request=Task.Run(delegate
+            {
+                try { return Native.RenderWindow(window,area); }
+                catch (Exception ex) when (ex is ArgumentException || ex is OutOfMemoryException || ex is System.Runtime.InteropServices.ExternalException)
+                { return null; }
+                finally { Interlocked.Exchange(ref printing,0); }
+            });
+            if (request.Wait(650)) return request.Result;
+            request.ContinueWith(t=>t.Result?.Dispose(),TaskContinuationOptions.OnlyOnRanToCompletion);
+            return null;
+        }
+        internal static Bitmap Take(Rectangle area,IntPtr window,Ink ink,out bool usedScreen)
+        {
+            Native.DwmFlush();
+            var bmp=window==IntPtr.Zero ? null : TryWindow(window,area);
+            usedScreen=bmp==null;
+            if (usedScreen) bmp=Native.Grab(area);
+            try
+            {
+                using (var g=Graphics.FromImage(bmp))
+                {
+                    g.TranslateTransform(-area.X,-area.Y); ink.Paint(g,area);
+                }
+                return bmp;
+            }
+            catch { bmp.Dispose(); throw; }
+        }
+        internal static void Copy(Bitmap bmp)
+        {
+            using (var png=new MemoryStream())
+                Clipboard.SetDataObject(ClipboardData(bmp,png),true,8,75);
+        }
+        internal static DataObject ClipboardData(Bitmap bmp,MemoryStream png)
+        {
+            bmp.Save(png,ImageFormat.Png); png.Position=0;
+            var data=new DataObject();
+            data.SetData(DataFormats.Bitmap,true,bmp); data.SetData("PNG",false,png);
+            return data;
+        }
+        internal static void WritePng(Bitmap bmp,string path)
+        {
+            string folder=Path.GetDirectoryName(path);
+            Directory.CreateDirectory(folder);
+            string temp=Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp");
+            try
+            {
+                using (var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                { bmp.Save(stream,ImageFormat.Png); stream.Flush(true); }
+                if (File.Exists(path)) File.Replace(temp,path,null); else File.Move(temp,path);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
+        internal static string NewName()
+        {
+            return "ScreenInk_"+DateTime.Now.ToString("yyyyMMdd_HHmmss_fff")+"_"+Guid.NewGuid().ToString("N").Substring(0,6)+".png";
+        }
+        internal static string Deliver(Bitmap bmp,Settings settings,List<string> errors)
+        {
+            var done=new List<string>();
+            if (settings.Output!=OutputMode.Clipboard)
+            {
+                try { string path=Path.Combine(settings.Folder,NewName()); WritePng(bmp,path); done.Add(path); }
+                catch (Exception ex) { errors.Add("ファイル保存に失敗しました。\n"+ex.Message); }
+            }
+            if (settings.Output!=OutputMode.File)
+            {
+                try { Copy(bmp); done.Add("クリップボードにコピー済み"); }
+                catch (Exception ex) { errors.Add("クリップボードへのコピーに失敗しました。\n"+ex.Message); }
+            }
+            return string.Join("  /  ",done);
+        }
+    }
+
+    internal sealed class PreviewViewport : Panel
+    {
+        private readonly Bitmap image;
+        private bool fit;
+        internal double ScaleFactor { get; private set; } = 1;
+        internal event Action ScaleChanged;
+
+        internal PreviewViewport(Bitmap image)
+        {
+            this.image=image;
+            AutoScroll=true;
+            DoubleBuffered=true;
+            ResizeRedraw=true;
+            BackColor=Ui.Navy;
+        }
+
+        internal void Fit()
+        {
+            fit=true;
+            AutoScrollMinSize=Size.Empty;
+            AutoScrollPosition=Point.Empty;
+            UpdateFit();
+        }
+
+        internal void SetScale(double scale)
+        {
+            var previous=ImageBounds();
+            double centerX=(ClientSize.Width/2.0-previous.Left)/ScaleFactor;
+            double centerY=(ClientSize.Height/2.0-previous.Top)/ScaleFactor;
+            fit=false;
+            ScaleFactor=scale;
+            AutoScrollMinSize=ScaledSize();
+            AutoScrollPosition=new Point(
+                Math.Max(0,(int)Math.Round(centerX*scale-ClientSize.Width/2.0)),
+                Math.Max(0,(int)Math.Round(centerY*scale-ClientSize.Height/2.0)));
+            RefreshScale();
+        }
+
+        private void UpdateFit()
+        {
+            ScaleFactor=Math.Min(Math.Max(1,ClientSize.Width)/(double)image.Width,
+                Math.Max(1,ClientSize.Height)/(double)image.Height);
+            RefreshScale();
+        }
+
+        private void RefreshScale()
+        {
+            Invalidate();
+            ScaleChanged?.Invoke();
+        }
+
+        private Size ScaledSize()
+        {
+            return new Size(Math.Max(1,(int)Math.Round(image.Width*ScaleFactor)),
+                Math.Max(1,(int)Math.Round(image.Height*ScaleFactor)));
+        }
+
+        private Rectangle ImageBounds()
+        {
+            Size size=ScaledSize();
+            Point scroll=AutoScrollPosition;
+            return new Rectangle(new Point(scroll.X+Math.Max(0,(ClientSize.Width-size.Width)/2),
+                scroll.Y+Math.Max(0,(ClientSize.Height-size.Height)/2)),size);
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (fit) UpdateFit();
+        }
+
+        protected override void OnScroll(ScrollEventArgs se)
+        {
+            base.OnScroll(se);
+            Invalidate();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var destination=ImageBounds();
+            if (ScaleFactor==1)
+            {
+                e.Graphics.DrawImageUnscaled(image,destination.Location);
+                return;
+            }
+            e.Graphics.InterpolationMode=ScaleFactor>1 ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
+            e.Graphics.PixelOffsetMode=PixelOffsetMode.Half;
+            using (var attributes=new ImageAttributes())
+            {
+                attributes.SetWrapMode(WrapMode.TileFlipXY);
+                e.Graphics.DrawImage(image,destination,0,0,image.Width,image.Height,GraphicsUnit.Pixel,attributes);
+            }
+        }
+    }
+
+    internal sealed class PreviewForm : Form
+    {
+        private readonly Bitmap bitmap;
+        private readonly PreviewViewport viewport;
+        private readonly Label zoomText=Ui.Text("",10,true);
+        private static readonly double[] ZoomLevels={.01,.02,.05,.1,.125,.25,.33,.5,.67,.75,1,1.25,1.5,2,3,4,6,8,12,16,24,32};
+        private readonly Label status;
+        private readonly string folder;
+        internal PreviewForm(Bitmap bmp,string result,string folder)
+        {
+            bitmap=bmp; this.folder=folder;
+            Text="ScreenInk  |  プレビュー"; Icon=Ui.AppIcon(); Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi;
+            StartPosition=FormStartPosition.CenterScreen; ClientSize=new Size(800,540); MinimumSize=new Size(500,360);
+            var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Margin=Padding.Empty,BackColor=Ui.Paper };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Percent,100)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            viewport=new PreviewViewport(bitmap) { Dock=DockStyle.Fill, Margin=Padding.Empty };
+            var smaller=Ui.Button("縮小",delegate { StepZoom(false); });
+            var larger=Ui.Button("拡大",delegate { StepZoom(true); });
+            viewport.ScaleChanged+=delegate
+            {
+                double scale=viewport.ScaleFactor;
+                zoomText.Text=(scale*100).ToString("0.#")+"%";
+                smaller.Enabled=scale>ZoomLevels[0]+0.00001;
+                larger.Enabled=scale<ZoomLevels[ZoomLevels.Length-1]-0.00001;
+            };
+            var header=Ui.Row(Ui.Text(bmp.Width+" × "+bmp.Height+" px",10),Ui.Button("100%表示",delegate { viewport.SetScale(1); }),
+                Ui.Button("ウィンドウに合わせる",delegate { viewport.Fit(); }),smaller,larger,zoomText);
+            header.Padding=new Padding(14,6,10,4); layout.Controls.Add(header,0,0);
+            layout.Controls.Add(viewport,0,1);
+            var bottom=new TableLayoutPanel { Dock=DockStyle.Fill,AutoSize=true,Padding=new Padding(12,4,10,4),ColumnCount=1,RowCount=2 };
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            status=new Label { AutoEllipsis=true, Text=result, Dock=DockStyle.Fill,Height=24,ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft };
+            bottom.Controls.Add(status,0,0);
+            var buttons=Ui.Row(Ui.Button("コピー",delegate { TryCopy(); }),Ui.Button("名前を付けて保存…",delegate { SaveAs(); }),Ui.Button("閉じる",delegate { Close(); },true));
+            bottom.Controls.Add(buttons,0,1); layout.Controls.Add(bottom,0,2); Controls.Add(layout);
+            viewport.Fit();
+        }
+        private void StepZoom(bool increase)
+        {
+            double current=viewport.ScaleFactor;
+            if (increase)
+            {
+                foreach (double level in ZoomLevels)
+                    if (level>current+0.00001) { viewport.SetScale(level); return; }
+            }
+            else
+            {
+                for (int index=ZoomLevels.Length-1;index>=0;index--)
+                    if (ZoomLevels[index]<current-0.00001) { viewport.SetScale(ZoomLevels[index]); return; }
+            }
+        }
+        private void TryCopy()
+        {
+            try { CaptureOutput.Copy(bitmap); status.Text="クリップボードにコピーしました。"; }
+            catch (Exception ex) { ShowError(ex.Message); }
+        }
+        private void SaveAs()
+        {
+            using (var dialog=new SaveFileDialog { Filter="PNG 画像 (*.png)|*.png",DefaultExt="png",AddExtension=true,
+                FileName=CaptureOutput.NewName(),InitialDirectory=Directory.Exists(folder) ? folder : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) })
+            {
+                if (dialog.ShowDialog(this)!=DialogResult.OK) return;
+                try { CaptureOutput.WritePng(bitmap,dialog.FileName); status.Text=dialog.FileName; }
+                catch (Exception ex) { ShowError(ex.Message); }
+            }
+        }
+        private void ShowError(string message) { MessageBox.Show(this,message,"ScreenInk",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+        protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
+        {
+            if (keyData==Keys.Escape) { Close(); return true; }
+            return base.ProcessCmdKey(ref msg,keyData);
+        }
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing) bitmap.Dispose();
+        }
+    }
+}
