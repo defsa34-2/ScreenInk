@@ -28,6 +28,25 @@ namespace ScreenInk
             row.Controls.AddRange(items); return row;
         }
         internal static Icon AppIcon() { return Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone(); }
+
+        internal static Icon ScrollIcon()
+        {
+            using (var image=new Bitmap(32,32))
+            using (var graphics=Graphics.FromImage(image))
+            using (var background=new SolidBrush(Teal))
+            using (var marker=new Pen(Color.White,3.5f))
+            {
+                graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                graphics.FillEllipse(background,1,1,30,30);
+                marker.StartCap=marker.EndCap=System.Drawing.Drawing2D.LineCap.Round;
+                marker.LineJoin=System.Drawing.Drawing2D.LineJoin.Round;
+                graphics.DrawLine(marker,16,7,16,23);
+                graphics.DrawLines(marker,new[] { new Point(10,18),new Point(16,24),new Point(22,18) });
+                IntPtr handle=image.GetHicon();
+                try { return (Icon)Icon.FromHandle(handle).Clone(); }
+                finally { Native.DestroyIcon(handle); }
+            }
+        }
     }
 
     internal sealed class KeyDialog : Form

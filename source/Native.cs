@@ -26,7 +26,16 @@ namespace ScreenInk
         [DllImport("user32.dll")] internal static extern bool ReleaseCapture();
         [DllImport("user32.dll")] internal static extern IntPtr GetCapture();
         [DllImport("user32.dll")] internal static extern IntPtr SetCursor(IntPtr h);
+        [DllImport("user32.dll")] internal static extern IntPtr GetCursor();
         [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
+        [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window,uint flags);
+        [DllImport("user32.dll")] internal static extern bool SetCursorPos(int x,int y);
+        [DllImport("user32.dll",SetLastError=true)] private static extern IntPtr SendMessageTimeout(
+            IntPtr window,uint message,IntPtr wParam,IntPtr lParam,uint flags,uint timeout,out IntPtr result);
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll",SetLastError=true)] private static extern uint SendInput(uint count,ref MouseInput input,int size);
         [DllImport("user32.dll")] internal static extern bool ShowWindow(IntPtr h, int cmd);
         [DllImport("user32.dll")] internal static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
         [DllImport("user32.dll")] internal static extern IntPtr GetDC(IntPtr h);
@@ -56,6 +65,65 @@ namespace ScreenInk
         [DllImport("user32.dll")] internal static extern bool DestroyCursor(IntPtr h);
 
         private static readonly int OurPid = Process.GetCurrentProcess().Id;
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MouseInput
+        {
+            internal uint Type;
+            internal MouseData Mouse;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MouseData
+        {
+            internal int X, Y, Delta;
+            internal uint Flags, Time;
+            internal UIntPtr Extra;
+        }
+        internal static IntPtr RootAt(Point point)
+        {
+            return GetAncestor(WindowFromPoint(point),2);
+        }
+        internal static Rectangle BoundsOf(IntPtr window)
+        {
+            Rect bounds;
+            return GetWindowRect(window,out bounds) ? bounds.Bounds : Rectangle.Empty;
+        }
+        private static IntPtr PackScreenPoint(Point point)
+        {
+            return new IntPtr(unchecked((int)(((uint)(ushort)point.Y<<16)|(ushort)point.X)));
+        }
+        internal static bool IsCaptionAt(IntPtr window,Point point)
+        {
+            IntPtr result;
+            return RootAt(point)==window &&
+                SendMessageTimeout(window,0x84,IntPtr.Zero,PackScreenPoint(point),3,70,out result)!=IntPtr.Zero &&
+                result.ToInt64()==2;
+        }
+        internal static bool TryWheelAt(IntPtr root,Point point,int delta)
+        {
+            IntPtr target=WindowFromPoint(point);
+            if (target==IntPtr.Zero || GetAncestor(target,2)!=root) return false;
+            IntPtr result;
+            return SendMessageTimeout(target,0x20A,new IntPtr((-delta)<<16),PackScreenPoint(point),3,250,out result)!=IntPtr.Zero;
+        }
+        internal static bool CoversVisibleArea(IntPtr window,Rectangle area,Point target)
+        {
+            if (window==IntPtr.Zero || RootAt(target)!=window) return false;
+            return RootAt(area.Location)==window &&
+                RootAt(new Point(area.Right-1,area.Top))==window &&
+                RootAt(new Point(area.Left,area.Bottom-1))==window &&
+                RootAt(new Point(area.Right-1,area.Bottom-1))==window;
+        }
+        internal static bool ScrollModifiersDown()
+        {
+            return GetAsyncKeyState((int)Keys.ShiftKey)<0 || GetAsyncKeyState((int)Keys.ControlKey)<0 ||
+                GetAsyncKeyState((int)Keys.Menu)<0;
+        }
+        internal static void WheelDown(int delta)
+        {
+            var input=new MouseInput { Mouse=new MouseData { Delta=-delta, Flags=0x0800 } };
+            if (SendInput(1,ref input,Marshal.SizeOf(typeof(MouseInput)))!=1)
+                throw new InvalidOperationException("対象へスクロール入力を送れませんでした。");
+        }
         internal static Rectangle WindowAt(Point point, out IntPtr target)
         {
             Rectangle found = Rectangle.Empty;

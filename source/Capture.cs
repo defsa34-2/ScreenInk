@@ -95,6 +95,7 @@ namespace ScreenInk
     {
         private readonly Bitmap image;
         private bool fit;
+        private bool fitWidth;
         internal double ScaleFactor { get; private set; } = 1;
         internal event Action ScaleChanged;
 
@@ -110,7 +111,16 @@ namespace ScreenInk
         internal void Fit()
         {
             fit=true;
+            fitWidth=false;
             AutoScrollMinSize=Size.Empty;
+            AutoScrollPosition=Point.Empty;
+            UpdateFit();
+        }
+
+        internal void FitWidth()
+        {
+            fit=true;
+            fitWidth=true;
             AutoScrollPosition=Point.Empty;
             UpdateFit();
         }
@@ -131,6 +141,17 @@ namespace ScreenInk
 
         private void UpdateFit()
         {
+            if (fitWidth)
+            {
+                int width=Math.Max(1,Width);
+                if ((double)image.Height*width/image.Width>ClientSize.Height)
+                    width=Math.Max(1,width-SystemInformation.VerticalScrollBarWidth);
+                ScaleFactor=width/(double)image.Width;
+                Size size=ScaledSize();
+                AutoScrollMinSize=new Size(0,size.Height);
+                RefreshScale();
+                return;
+            }
             ScaleFactor=Math.Min(Math.Max(1,ClientSize.Width)/(double)image.Width,
                 Math.Max(1,ClientSize.Height)/(double)image.Height);
             RefreshScale();
@@ -201,7 +222,7 @@ namespace ScreenInk
         private static readonly double[] ZoomLevels={.01,.02,.05,.1,.125,.25,.33,.5,.67,.75,1,1.25,1.5,2,3,4,6,8,12,16,24,32};
         private readonly Label status;
         private readonly string folder;
-        internal PreviewForm(Bitmap bmp,string result,string folder)
+        internal PreviewForm(Bitmap bmp,string result,string folder,bool scrolling=false)
         {
             bitmap=bmp; this.folder=folder;
             Text="ScreenInk  |  プレビュー"; Icon=Ui.AppIcon(); Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi;
@@ -220,7 +241,9 @@ namespace ScreenInk
                 larger.Enabled=scale<ZoomLevels[ZoomLevels.Length-1]-0.00001;
             };
             var header=Ui.Row(Ui.Text(bmp.Width+" × "+bmp.Height+" px",10),Ui.Button("100%表示",delegate { viewport.SetScale(1); }),
-                Ui.Button("ウィンドウに合わせる",delegate { viewport.Fit(); }),smaller,larger,zoomText);
+                Ui.Button("ウィンドウに合わせる",delegate { viewport.Fit(); }));
+            if (scrolling) header.Controls.Add(Ui.Button("幅に合わせる",delegate { viewport.FitWidth(); }));
+            header.Controls.AddRange(new Control[] { smaller,larger,zoomText });
             header.Padding=new Padding(14,6,10,4); layout.Controls.Add(header,0,0);
             layout.Controls.Add(viewport,0,1);
             var bottom=new TableLayoutPanel { Dock=DockStyle.Fill,AutoSize=true,Padding=new Padding(12,4,10,4),ColumnCount=1,RowCount=2 };
@@ -229,7 +252,7 @@ namespace ScreenInk
             bottom.Controls.Add(status,0,0);
             var buttons=Ui.Row(Ui.Button("コピー",delegate { TryCopy(); }),Ui.Button("名前を付けて保存…",delegate { SaveAs(); }),Ui.Button("閉じる",delegate { Close(); },true));
             bottom.Controls.Add(buttons,0,1); layout.Controls.Add(bottom,0,2); Controls.Add(layout);
-            viewport.Fit();
+            if (scrolling) viewport.FitWidth(); else viewport.Fit();
         }
         private void StepZoom(bool increase)
         {

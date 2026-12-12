@@ -11,10 +11,10 @@ using System.Xml.Serialization;
 
 namespace ScreenInk
 {
-    public enum Command { Draw, Color, Width, Capture, Settings, Undo, Clear, Region, Window, Desktop }
+    public enum Command { Draw, Color, Width, Capture, Settings, Undo, Clear, ScrollCapture, Region, Window, Desktop }
     public enum CaptureMode { Region, Window, Desktop }
     public enum OutputMode { Clipboard, File, Both }
-    internal enum ToolMode { Normal, Draw, Region, Window }
+    internal enum ToolMode { Normal, Draw, Region, Window, ScrollTarget }
 
     public sealed class Binding
     {
@@ -58,13 +58,14 @@ namespace ScreenInk
         public string Folder;
         public OutputMode Output;
         public CaptureMode CaptureMode;
+        public int ScrollTolerance = 15;
         public Binding[] Shortcuts;
 
-        public static readonly string[] Labels = { "描画 / 通常モード", "次のペン色", "次の線幅", "キャプチャ", "設定を開く", "線を1本戻す", "すべての線を消す" };
+        public static readonly string[] Labels = { "描画 / 通常モード", "次のペン色", "次の線幅", "キャプチャ", "設定を開く", "線を1本戻す", "すべての線を消す", "スクロールキャプチャ" };
         internal static readonly string[] CaptureLabels = { "範囲", "ウィンドウ", "全画面" };
         public static Settings Defaults()
         {
-            Keys[] keys = { Keys.D, Keys.C, Keys.T, Keys.R, Keys.O, Keys.None, Keys.None };
+            Keys[] keys = { Keys.D, Keys.C, Keys.T, Keys.R, Keys.O, Keys.None, Keys.None, Keys.G };
             return new Settings {
                 Colors = new[] { "#FF455E", "#FFD23F", "#24CF9A", "#4599FF", "#A97CFF", "#FFFFFF" },
                 Widths = new[] { 3, 6, 12, 24 }, WidthIndex = 1, Opacity = 65, Preview = true,
@@ -92,6 +93,7 @@ namespace ScreenInk
             ColorIndex = Math.Max(0, Math.Min(ColorIndex, Colors.Length - 1));
             WidthIndex = Math.Max(0, Math.Min(WidthIndex, Widths.Length - 1));
             Opacity = Math.Max(5, Math.Min(95, Opacity));
+            ScrollTolerance = Math.Max(0, Math.Min(40, ScrollTolerance));
             if (string.IsNullOrWhiteSpace(Folder)) Folder = defaults.Folder;
             var supplied = (Shortcuts ?? new Binding[0]).Where(b => b != null && Binding.Valid(b.Key, b.Modifiers)).ToList();
             // The old range shortcut becomes the single capture shortcut.
@@ -100,7 +102,11 @@ namespace ScreenInk
                 var legacy = supplied.FirstOrDefault(b => b.Action == Command.Region);
                 if (legacy != null) supplied.Add(new Binding(Command.Capture, legacy.Key, legacy.Modifiers));
             }
-            Shortcuts = defaults.Shortcuts.Select(d => supplied.FirstOrDefault(b => b != null && b.Action == d.Action && Binding.Valid(b.Key, b.Modifiers)) ?? d).ToArray();
+            Shortcuts = defaults.Shortcuts.Select(d => supplied.FirstOrDefault(b => b.Action == d.Action) ?? d).ToArray();
+            var scroll = Shortcuts[(int)Command.ScrollCapture];
+            if (!supplied.Any(b => b.Action == Command.ScrollCapture) &&
+                Shortcuts.Any(b => b != scroll && b.Key == scroll.Key && b.Modifiers == scroll.Modifiers))
+                Shortcuts[(int)Command.ScrollCapture] = new Binding(Command.ScrollCapture, Keys.None, Keys.None);
         }
         internal static bool IsColor(string s)
         {

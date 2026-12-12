@@ -11,6 +11,7 @@ namespace ScreenInk
         internal readonly Ink Ink = new Ink();
         internal Settings Settings;
         internal event Action<Rectangle,IntPtr> Selected;
+        internal event Action<Point> ScrollTargetSelected;
         internal event Action Cancelled;
         internal ToolMode Mode { get; private set; }
         private LayerBuffer buffer;
@@ -49,11 +50,11 @@ namespace ScreenInk
             EndGesture(); hidden=true; timer.Stop(); dirty=Rectangle.Empty;
             Native.ShowWindow(Handle,0);
         }
-        internal void SetMode(ToolMode mode)
+        internal void SetMode(ToolMode mode, Rectangle target = default(Rectangle))
         {
             EndGesture(); Mode=mode;
             if (mode==ToolMode.Normal && Ink.IsEmpty) { HideLayer(); Native.SetCursor(Cursors.Default.Handle); return; }
-            selection=mode==ToolMode.Window ? Native.WindowAt(Cursor.Position,out _) : Rectangle.Empty;
+            selection=mode==ToolMode.Window ? Native.WindowAt(Cursor.Position,out _) : target;
             int style=Native.GetWindowLong(Handle,-20);
             Native.SetWindowLong(Handle,-20,mode==ToolMode.Normal ? style|Transparent : style & ~Transparent);
             if (mode==ToolMode.Draw && penCursor==IntPtr.Zero) UpdatePen();
@@ -66,7 +67,7 @@ namespace ScreenInk
         {
             if (Mode==ToolMode.Draw) return penCursor;
             if (Mode==ToolMode.Region) return Cursors.Cross.Handle;
-            if (Mode==ToolMode.Window) return Cursors.Hand.Handle;
+            if (Mode==ToolMode.Window || Mode==ToolMode.ScrollTarget) return Cursors.Hand.Handle;
             return Cursors.Default.Handle;
         }
         internal void EndGesture()
@@ -100,8 +101,8 @@ namespace ScreenInk
                 int alpha=Mode==ToolMode.Normal ? 0 : 1;
                 using (var bg=new SolidBrush(Color.FromArgb(alpha,0,0,0))) g.FillRectangle(bg,area);
                 g.CompositingMode=CompositingMode.SourceOver;
-                Ink.Paint(g,area);
-                if (!selection.IsEmpty && (Mode==ToolMode.Region || Mode==ToolMode.Window))
+                if (Mode!=ToolMode.ScrollTarget) Ink.Paint(g,area);
+                if (!selection.IsEmpty && (Mode==ToolMode.Region || Mode==ToolMode.Window || Mode==ToolMode.ScrollTarget))
                 {
                     var box=new Rectangle(selection.X,selection.Y,Math.Max(0,selection.Width-1),Math.Max(0,selection.Height-1));
                     using (var fill=new SolidBrush(Color.FromArgb(30,44,216,178)))
@@ -132,6 +133,7 @@ namespace ScreenInk
                 switch (m.Msg)
                 {
                     case 0x201: // WM_LBUTTONDOWN
+                        if (Mode==ToolMode.ScrollTarget) return;
                         if (Mode==ToolMode.Window)
                         {
                             var r=Native.WindowAt(p,out var window);
@@ -148,6 +150,11 @@ namespace ScreenInk
                         else if (Mode==ToolMode.Window) SetSelection(Native.WindowAt(p,out _));
                         return;
                     case 0x202: // WM_LBUTTONUP
+                        if (Mode==ToolMode.ScrollTarget)
+                        {
+                            if (selection.Contains(p)) ScrollTargetSelected?.Invoke(p);
+                            return;
+                        }
                         if (dragging)
                         {
                             if (active!=null) Damage(active.Extend(p));

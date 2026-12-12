@@ -163,7 +163,12 @@ namespace ScreenInk
             })));
             Add(p,Label("プレビュー"));
             var preview=new CheckBox { Text="キャプチャ後に画像を表示する",Checked=draft.Preview,AutoSize=true };
-            preview.CheckedChanged+=delegate { draft.Preview=preview.Checked; }; Add(p,preview); return p;
+            preview.CheckedChanged+=delegate { draft.Preview=preview.Checked; }; Add(p,preview);
+            Add(p,Label("スクロール撮影の照合誤差（%）"));
+            var tolerance=new NumericUpDown { Minimum=0, Maximum=40, Value=draft.ScrollTolerance, Width=70 };
+            tolerance.ValueChanged+=delegate { draft.ScrollTolerance=(int)tolerance.Value; };
+            Add(p,Ui.Row(tolerance,Ui.Text("0% は厳密照合のみ",9)));
+            return p;
         }
         private Control ShortcutPage()
         {
