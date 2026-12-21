@@ -2,7 +2,7 @@ name: Package ScreenInk for Windows
 
 on:
   push:
-    branches: [main, screenink-drawing]
+    branches: [main, screenink-drawing, screenink-shortcuts]
   workflow_dispatch:
 
 permissions:
@@ -22,10 +22,11 @@ jobs:
           if (!$msbuild) { throw 'MSBuild was not found.' }
           & $msbuild source\ScreenInk.csproj /t:Rebuild /p:Configuration=Release /v:minimal
           if ($LASTEXITCODE -ne 0) { throw 'ScreenInk build failed.' }
-      - name: Check legacy shortcut settings
+      - name: Check legacy shortcut settings and reset
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Windows.Forms
           $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path 'source/bin/Release/ScreenInk.exe').Path)
           $type = $assembly.GetType('ScreenInk.Settings', $true)
           $settings = $type.GetMethod('Defaults').Invoke($null, $null)
@@ -33,9 +34,11 @@ jobs:
           $bindings = $field.GetValue($settings)
           $legacy = [Array]::CreateInstance($bindings.GetType().GetElementType(), 8)
           [Array]::Copy($bindings, $legacy, 8)
+          foreach ($binding in $legacy) { $binding.Modifiers = 'Control, Alt' }
           $legacy[0].Key = 'F9'
           $legacy[0].Modifiers = 'None'
           $legacy[1].Key = 'H'
+          $legacy[1].Modifiers = 'Control, Shift'
           $legacy[5].Key = 'None'
           $legacy[5].Modifiers = 'None'
           $legacy[6].Key = 'None'
@@ -81,6 +84,18 @@ jobs:
             $fresh = $type.GetMethod('Defaults').Invoke($null, $null)
             if (($fresh.Shortcuts.Key -join ',') -ne 'D,C,T,R,O,Z,X,G,W,L,H') {
               throw 'A fresh install must have defaults for all drawing operations.'
+            }
+            if ($fresh.Shortcuts | Where-Object { $_.Modifiers -ne ([System.Windows.Forms.Keys]::Control -bor [System.Windows.Forms.Keys]::Shift) }) {
+              throw 'Default shortcuts must use Ctrl+Shift.'
+            }
+            if ($loaded.Shortcuts[2].Modifiers -ne ([System.Windows.Forms.Keys]::Control -bor [System.Windows.Forms.Keys]::Alt)) {
+              throw 'Existing Ctrl+Alt shortcuts must be preserved.'
+            }
+            $type.GetMethod('ResetShortcuts', $flags).Invoke($loaded, $null)
+            if (($loaded.Shortcuts.Key -join ',') -ne ($fresh.Shortcuts.Key -join ',') -or
+                ($loaded.Shortcuts.Modifiers -join ';') -ne ($fresh.Shortcuts.Modifiers -join ';') -or
+                $loaded.LaserTrailMilliseconds -ne 2300) {
+              throw 'Reset did not restore only the shortcut defaults.'
             }
             $fresh.Shortcuts[8].Key = 'None'
             $fresh.Shortcuts[8].Modifiers = 'None'
