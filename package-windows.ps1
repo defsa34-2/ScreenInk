@@ -23,6 +23,25 @@ try {
     Assert-ExitCode 'vcpkg checkout'
     & (Join-Path $vcpkg 'bootstrap-vcpkg.bat') -disableMetrics
     Assert-ExitCode 'vcpkg bootstrap'
+
+    # ScreenInk passes PNG bytes over stdin and uses unpacked language data.
+    # Omit the optional archive and URL readers and their native dependencies.
+    $port = Join-Path $vcpkg 'ports/tesseract'
+    $manifestPath = Join-Path $port 'vcpkg.json'
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $manifest.dependencies = @($manifest.dependencies | Where-Object {
+        $name = if ($_ -is [string]) { $_ } else { $_.name }
+        $name -notin 'curl', 'libarchive'
+    })
+    $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding Ascii
+    $portfilePath = Join-Path $port 'portfile.cmake'
+    $portfile = Get-Content -LiteralPath $portfilePath -Raw
+    $portfile = $portfile.Replace('-DCMAKE_REQUIRE_FIND_PACKAGE_LibArchive=ON', '-DDISABLE_ARCHIVE=ON')
+    $portfile = $portfile.Replace('-DCMAKE_REQUIRE_FIND_PACKAGE_CURL=ON', "-DDISABLE_CURL=ON`n        -DWIN32_MT_BUILD=ON")
+    $portfile = $portfile.Replace('find_dependency(CURL)', '').Replace('find_dependency(LibArchive)', '')
+    Set-Content -LiteralPath $portfilePath -Value $portfile -Encoding Ascii
+    Add-Content -LiteralPath (Join-Path $vcpkg "triplets/community/$triplet.cmake") -Value 'set(VCPKG_BUILD_TYPE release)' -Encoding Ascii
+
     & (Join-Path $vcpkg 'vcpkg.exe') install "tesseract:$triplet" --classic
     Assert-ExitCode 'Tesseract build'
 
