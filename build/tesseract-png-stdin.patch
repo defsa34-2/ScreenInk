@@ -1,0 +1,15 @@
+--- a/src/api/baseapi.cpp
++++ b/src/api/baseapi.cpp
+@@ -1048,6 +1048,12 @@
+   const l_uint8 *data = nullptr;
+   if (stdInput) {
+     buf.assign((std::istreambuf_iterator<char>(std::cin)), (std::istreambuf_iterator<char>()));
++#ifdef _WIN32
++    // .NET Framework can prefix redirected stdin with a UTF-8 BOM.
++    if (buf.compare(0, 11, "\xEF\xBB\xBF\x89PNG\r\n\x1A\n", 11) == 0) {
++      buf.erase(0, 3);
++    }
++#endif
+     data = reinterpret_cast<const l_uint8 *>(buf.data());
+   } else if (strstr(filename, "://") != nullptr) {
+     // Get image or image list by URL.

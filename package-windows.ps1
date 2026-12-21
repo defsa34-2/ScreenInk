@@ -36,6 +36,8 @@ try {
     $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding Ascii
     $portfilePath = Join-Path $port 'portfile.cmake'
     $portfile = Get-Content -LiteralPath $portfilePath -Raw
+    Copy-Item -LiteralPath (Join-Path $repo 'build/tesseract-png-stdin.patch') -Destination $port
+    $portfile = $portfile.Replace('        target-curl.diff', "        target-curl.diff`n        tesseract-png-stdin.patch")
     $portfile = $portfile.Replace('-DCMAKE_REQUIRE_FIND_PACKAGE_LibArchive=ON', '-DDISABLE_ARCHIVE=ON')
     $portfile = $portfile.Replace('-DCMAKE_REQUIRE_FIND_PACKAGE_CURL=ON', "-DDISABLE_CURL=ON`n        -DWIN32_MT_BUILD=ON")
     $portfile = $portfile.Replace('find_dependency(CURL)', '').Replace('find_dependency(LibArchive)', '')
