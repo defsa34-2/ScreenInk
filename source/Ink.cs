@@ -16,9 +16,10 @@ namespace ScreenInk
         internal Point Last { get; private set; }
         internal Rectangle Bounds { get; private set; }
         internal Stroke(Point p, Settings s)
+            : this(p,Color.FromArgb((s.Opacity*255+50)/100,s.InkColor),s.Width) { }
+        internal Stroke(Point p,Color color,int width)
         {
-            color = Color.FromArgb((s.Opacity * 255 + 50) / 100, s.InkColor);
-            width = s.Width; first = Last = p; Bounds = Damaged(p,p);
+            this.color=color; this.width=width; first=Last=p; Bounds=Damaged(p,p);
         }
         private Rectangle Damaged(Point a, Point b)
         {

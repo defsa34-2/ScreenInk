@@ -54,7 +54,7 @@ namespace ScreenInk
         [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
-        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
+        [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
         [DllImport("user32.dll")] internal static extern int GetWindowLong(IntPtr h, int index);
         [DllImport("user32.dll")] internal static extern int SetWindowLong(IntPtr h, int index, int value);
         delegate bool EnumProc(IntPtr h, IntPtr state);
@@ -86,6 +86,14 @@ namespace ScreenInk
         {
             Rect bounds;
             return GetWindowRect(window,out bounds) ? bounds.Bounds : Rectangle.Empty;
+        }
+        internal static Rectangle AnnotationBounds(IntPtr window)
+        {
+            if (window==IntPtr.Zero || !IsWindowVisible(window) || IsIconic(window)) return Rectangle.Empty;
+            GetWindowThreadProcessId(window,out int pid);
+            if (pid==OurPid) return Rectangle.Empty;
+            if (WindowNumber(window,14,out int cloaked,4)==0 && cloaked!=0) return Rectangle.Empty;
+            return WindowRect(window,9,out Rect bounds,16)==0 ? bounds.Bounds : BoundsOf(window);
         }
         private static IntPtr PackScreenPoint(Point point)
         {

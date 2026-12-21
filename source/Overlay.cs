@@ -8,7 +8,10 @@ namespace ScreenInk
     internal sealed class Overlay : NativeWindow, IDisposable
     {
         private const int Layered=0x80000, Transparent=0x20, NoActivate=0x08000000, ToolWindow=0x80, Topmost=8;
-        internal readonly Ink Ink = new Ink();
+        private readonly Ink ink=new Ink();
+        private readonly WindowInk windowInk=new WindowInk();
+        internal bool FollowWindow { get; set; }
+        internal bool InkVisible { get; set; }=true;
         internal Settings Settings;
         internal event Action<Rectangle,IntPtr> Selected;
         internal event Action<Point> ScrollTargetSelected;
@@ -19,7 +22,10 @@ namespace ScreenInk
         private Stroke active;
         private Point anchor;
         private bool dragging, hidden = true;
-        private IntPtr penCursor;
+        private IntPtr penCursor, laserCursor;
+        private Stroke laserStroke;
+        private readonly Timer laserExpiry=new Timer { Interval=900 };
+        private readonly Timer windowPoll=new Timer { Interval=100 };
         private readonly Timer timer = new Timer { Interval=16 };
 
         internal Overlay(Settings settings)
@@ -28,6 +34,8 @@ namespace ScreenInk
             CreateHandle(new CreateParams { Caption="ScreenInk Overlay", Style=unchecked((int)0x80000000),
                 ExStyle=Layered|Transparent|NoActivate|ToolWindow|Topmost });
             timer.Tick += delegate { timer.Stop(); Flush(); };
+            windowPoll.Tick+=delegate { UpdateWindowInk(); };
+            laserExpiry.Tick+=delegate { ClearLaser(); };
             desktop=SystemInformation.VirtualScreen;
         }
         internal void ChangeDesktop()
@@ -47,17 +55,26 @@ namespace ScreenInk
         }
         internal void HideLayer()
         {
-            EndGesture(); hidden=true; timer.Stop(); dirty=Rectangle.Empty;
+            EndGesture(); hidden=true; timer.Stop(); windowPoll.Stop(); ClearLaser(); dirty=Rectangle.Empty;
             Native.ShowWindow(Handle,0);
         }
         internal void SetMode(ToolMode mode, Rectangle target = default(Rectangle))
         {
-            EndGesture(); Mode=mode;
-            if (mode==ToolMode.Normal && Ink.IsEmpty) { HideLayer(); Native.SetCursor(Cursors.Default.Handle); return; }
+            EndGesture();
+            if (mode!=ToolMode.Laser) ClearLaser();
+            Mode=mode;
+            windowPoll.Enabled=FollowWindow && InkVisible;
+            if (windowPoll.Enabled) windowInk.Update();
+            if (mode==ToolMode.Normal && (!InkVisible || (!FollowWindow && ink.IsEmpty)))
+            {
+                HideLayer(); Native.SetCursor(Cursors.Default.Handle); return;
+            }
             selection=mode==ToolMode.Window ? Native.WindowAt(Cursor.Position,out _) : target;
             int style=Native.GetWindowLong(Handle,-20);
             Native.SetWindowLong(Handle,-20,mode==ToolMode.Normal ? style|Transparent : style & ~Transparent);
             if (mode==ToolMode.Draw && penCursor==IntPtr.Zero) UpdatePen();
+            if (mode==ToolMode.Laser && laserCursor==IntPtr.Zero)
+                laserCursor=Native.PenCursor(Color.Red,9);
             hidden=false;
             RefreshInk();
             Native.SetWindowPos(Handle,new IntPtr(-1),desktop.X,desktop.Y,desktop.Width,desktop.Height,0x10|0x40);
@@ -66,14 +83,62 @@ namespace ScreenInk
         private IntPtr CursorHandle()
         {
             if (Mode==ToolMode.Draw) return penCursor;
+            if (Mode==ToolMode.Laser) return laserCursor;
             if (Mode==ToolMode.Region) return Cursors.Cross.Handle;
             if (Mode==ToolMode.Window || Mode==ToolMode.ScrollTarget) return Cursors.Hand.Handle;
             return Cursors.Default.Handle;
         }
         internal void EndGesture()
         {
+            if (active!=null && active==laserStroke) laserExpiry.Start();
             dragging=false; active=null;
             if (Handle!=IntPtr.Zero && Native.GetCapture()==Handle) Native.ReleaseCapture();
+        }
+        internal void UpdateWindowInk()
+        {
+            if (!FollowWindow) return;
+            Rectangle changed=windowInk.Update();
+            if (changed.IsEmpty) return;
+            if (Mode==ToolMode.Draw && dragging) EndGesture();
+            Damage(changed);
+        }
+        internal void EditInk(bool clear)
+        {
+            EndGesture();
+            if (FollowWindow)
+            {
+                windowInk.Update();
+                if (clear) windowInk.Clear(); else windowInk.Undo();
+            }
+            else if (clear) ink.Clear(); else ink.Undo();
+        }
+        internal void PaintCapture(Graphics graphics,Rectangle area,IntPtr capturedWindow)
+        {
+            if (!InkVisible) return;
+            if (!FollowWindow) { ink.Paint(graphics,area); return; }
+            windowInk.Update();
+            if (capturedWindow==IntPtr.Zero || capturedWindow==windowInk.Window)
+                windowInk.Paint(graphics,area);
+        }
+        private void PaintInk(Graphics graphics,Rectangle area)
+        {
+            if (!InkVisible) return;
+            if (FollowWindow) windowInk.Paint(graphics,area);
+            else ink.Paint(graphics,area);
+        }
+        private void ClearLaser()
+        {
+            laserExpiry.Stop();
+            if (laserStroke==null) return;
+            Damage(laserStroke.Bounds);
+            laserStroke.Dispose();
+            laserStroke=null;
+        }
+        private Rectangle ExtendStroke(Point point)
+        {
+            if (Mode==ToolMode.Draw && FollowWindow)
+                return windowInk.ToScreen(active.Extend(windowInk.ToLocal(point)));
+            return active.Extend(point);
         }
         internal void RefreshInk() { dirty=desktop; Flush(); }
         private void Damage(Rectangle r)
@@ -98,10 +163,22 @@ namespace ScreenInk
                 g.TranslateTransform(-desktop.X,-desktop.Y);
                 g.SetClip(area);
                 g.CompositingMode=CompositingMode.SourceCopy;
-                int alpha=Mode==ToolMode.Normal ? 0 : 1;
+                bool scopedDrawing=Mode==ToolMode.Draw && FollowWindow;
+                int alpha=Mode==ToolMode.Normal || scopedDrawing ? 0 : 1;
                 using (var bg=new SolidBrush(Color.FromArgb(alpha,0,0,0))) g.FillRectangle(bg,area);
+                if (scopedDrawing)
+                {
+                    var hitArea=Rectangle.Intersect(windowInk.Bounds,area);
+                    if (!hitArea.IsEmpty)
+                        using (var hit=new SolidBrush(Color.FromArgb(1,0,0,0))) g.FillRectangle(hit,hitArea);
+                }
                 g.CompositingMode=CompositingMode.SourceOver;
-                if (Mode!=ToolMode.ScrollTarget) Ink.Paint(g,area);
+                if (Mode!=ToolMode.ScrollTarget) PaintInk(g,area);
+                if (Mode==ToolMode.Laser && laserStroke!=null)
+                {
+                    g.SmoothingMode=SmoothingMode.AntiAlias;
+                    laserStroke.Paint(g);
+                }
                 if (!selection.IsEmpty && (Mode==ToolMode.Region || Mode==ToolMode.Window || Mode==ToolMode.ScrollTarget))
                 {
                     var box=new Rectangle(selection.X,selection.Y,Math.Max(0,selection.Width-1),Math.Max(0,selection.Height-1));
@@ -126,7 +203,11 @@ namespace ScreenInk
         {
             if (m.Msg==0x21) { m.Result=new IntPtr(3); return; } // MA_NOACTIVATE
             if (m.Msg==0x20 && Mode!=ToolMode.Normal) { Native.SetCursor(CursorHandle()); m.Result=new IntPtr(1); return; }
-            if (m.Msg==0x215) { active=null; dragging=false; }
+            if (m.Msg==0x215)
+            {
+                if (active!=null && active==laserStroke) laserExpiry.Start();
+                active=null; dragging=false;
+            }
             if (Mode!=ToolMode.Normal && !hidden)
             {
                 var p=MousePoint(m.LParam);
@@ -140,12 +221,24 @@ namespace ScreenInk
                             if (r.Width>0 && r.Height>0) Selected?.Invoke(r,window);
                             return;
                         }
-                        anchor=p; dragging=true; Native.SetCapture(Handle);
-                        if (Mode==ToolMode.Draw) { active=Ink.Start(p,Settings); Damage(active.Bounds); }
+                        if (Mode==ToolMode.Draw)
+                        {
+                            UpdateWindowInk();
+                            active=FollowWindow ? windowInk.Start(p,Settings) : ink.Start(p,Settings);
+                            if (active==null) return;
+                            Damage(FollowWindow ? windowInk.ToScreen(active.Bounds) : active.Bounds);
+                        }
+                        else if (Mode==ToolMode.Laser)
+                        {
+                            ClearLaser();
+                            active=laserStroke=new Stroke(p,Color.FromArgb(220,255,45,64),6);
+                            Damage(laserStroke.Bounds);
+                        }
                         else SetSelection(Rectangle.Empty);
+                        anchor=p; dragging=true; Native.SetCapture(Handle);
                         return;
                     case 0x200: // WM_MOUSEMOVE
-                        if (dragging && active!=null) Damage(active.Extend(p));
+                        if (dragging && active!=null) Damage(ExtendStroke(p));
                         else if (Mode==ToolMode.Region && dragging) SetSelection(Between(anchor,p));
                         else if (Mode==ToolMode.Window) SetSelection(Native.WindowAt(p,out _));
                         return;
@@ -157,7 +250,7 @@ namespace ScreenInk
                         }
                         if (dragging)
                         {
-                            if (active!=null) Damage(active.Extend(p));
+                            if (active!=null) Damage(ExtendStroke(p));
                             EndGesture();
                             if (Mode==ToolMode.Region)
                             {
@@ -174,7 +267,9 @@ namespace ScreenInk
         }
         public void Dispose()
         {
-            HideLayer(); timer.Dispose(); DestroyHandle(); Ink.Dispose(); buffer?.Dispose();
+            HideLayer(); timer.Dispose(); windowPoll.Dispose(); laserExpiry.Dispose();
+            DestroyHandle(); ink.Dispose(); windowInk.Dispose(); buffer?.Dispose();
+            if (laserCursor!=IntPtr.Zero) { Native.SetCursor(Cursors.Default.Handle); Native.DestroyCursor(laserCursor); }
             if (penCursor!=IntPtr.Zero) { Native.SetCursor(Cursors.Default.Handle); Native.DestroyCursor(penCursor); }
         }
     }

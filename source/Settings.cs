@@ -11,10 +11,10 @@ using System.Xml.Serialization;
 
 namespace ScreenInk
 {
-    public enum Command { Draw, Color, Width, Capture, Settings, Undo, Clear, ScrollCapture, Region, Window, Desktop }
+    public enum Command { Draw, Color, Width, Capture, Settings, Undo, Clear, ScrollCapture, Region, Window, Desktop, FollowWindow, Laser, ToggleInk }
     public enum CaptureMode { Region, Window, Desktop }
     public enum OutputMode { Clipboard, File, Both }
-    internal enum ToolMode { Normal, Draw, Region, Window, ScrollTarget }
+    internal enum ToolMode { Normal, Draw, Region, Window, ScrollTarget, Laser }
 
     public sealed class Binding
     {
@@ -61,7 +61,8 @@ namespace ScreenInk
         public int ScrollTolerance = 15;
         public Binding[] Shortcuts;
 
-        public static readonly string[] Labels = { "描画 / 通常モード", "次のペン色", "次の線幅", "キャプチャ", "設定を開く", "線を1本戻す", "すべての線を消す", "スクロールキャプチャ" };
+        public static readonly string[] Labels = { "描画 / 通常モード", "次のペン色", "次の線幅", "キャプチャ", "設定を開く", "線を1本戻す", "すべての線を消す", "スクロールキャプチャ", "", "", "",
+            "ウィンドウごとに描画", "レーザーポインター", "線の表示 / 非表示" };
         internal static readonly string[] CaptureLabels = { "範囲", "ウィンドウ", "全画面" };
         public static Settings Defaults()
         {
@@ -71,7 +72,9 @@ namespace ScreenInk
                 Widths = new[] { 3, 6, 12, 24 }, WidthIndex = 1, Opacity = 65, Preview = true,
                 Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "ScreenInk"),
                 Output = OutputMode.Clipboard,
-                Shortcuts = keys.Select((k, i) => new Binding((Command)i, k, k == Keys.None ? Keys.None : Keys.Control | Keys.Alt)).ToArray()
+                Shortcuts = keys.Select((k, i) => new Binding((Command)i, k, k == Keys.None ? Keys.None : Keys.Control | Keys.Alt))
+                    .Concat(new[] { Command.FollowWindow, Command.Laser, Command.ToggleInk }
+                        .Select(command=>new Binding(command,Keys.None,Keys.None))).ToArray()
             };
         }
         public Settings Copy()

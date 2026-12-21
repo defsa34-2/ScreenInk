@@ -29,7 +29,7 @@ namespace ScreenInk
             request.ContinueWith(t=>t.Result?.Dispose(),TaskContinuationOptions.OnlyOnRanToCompletion);
             return null;
         }
-        internal static Bitmap Take(Rectangle area,IntPtr window,Ink ink,out bool usedScreen)
+        internal static Bitmap Take(Rectangle area,IntPtr window,Action<Graphics,Rectangle,IntPtr> paintInk,out bool usedScreen)
         {
             Native.DwmFlush();
             var bmp=window==IntPtr.Zero ? null : TryWindow(window,area);
@@ -39,7 +39,7 @@ namespace ScreenInk
             {
                 using (var g=Graphics.FromImage(bmp))
                 {
-                    g.TranslateTransform(-area.X,-area.Y); ink.Paint(g,area);
+                    g.TranslateTransform(-area.X,-area.Y); paintInk(g,area,window);
                 }
                 return bmp;
             }

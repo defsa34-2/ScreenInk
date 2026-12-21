@@ -62,7 +62,7 @@ namespace ScreenInk
         private readonly System.Windows.Forms.Timer captureDelay=new System.Windows.Forms.Timer { Interval=110 };
         private Rectangle pendingArea;
         private IntPtr pendingWindow;
-        private bool drawing,busy,exiting,disposed;
+        private bool drawing,laser,busy,exiting,disposed;
         private SettingsForm editor;
         private PreviewForm preview;
         private ScrollCapture scrollCapture;
@@ -81,6 +81,7 @@ namespace ScreenInk
                 captureDelay.Stop(); CancelScroll(); busy=false; overlay.ChangeDesktop(); RestoreMode();
             };
             Add(Command.Draw); Add(Command.Color); Add(Command.Width); Add(Command.Undo); Add(Command.Clear);
+            Add(Command.FollowWindow); Add(Command.Laser); Add(Command.ToggleInk);
             menu.Items.Add(new ToolStripSeparator());
             Add(Command.Capture);
             foreach (CaptureMode mode in Enum.GetValues(typeof(CaptureMode)))
@@ -109,11 +110,12 @@ namespace ScreenInk
         }
         private void ThreadError(object sender,ThreadExceptionEventArgs e)
         {
-            store.Log("操作エラー "+e.Exception); captureDelay.Stop(); CancelScroll(); busy=false; drawing=false;
+            store.Log("操作エラー "+e.Exception); captureDelay.Stop(); CancelScroll(); busy=false; drawing=false; laser=false;
             overlay.HideLayer(); hotkeys.SetEscape(false);
             MessageBox.Show(e.Exception.Message,"ScreenInk",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
-        private string KeyName(Command cmd) { return settings.Shortcuts[(int)cmd].ToString(); }
+        private Binding Shortcut(Command cmd) { return settings.Shortcuts.First(binding=>binding.Action==cmd); }
+        private string KeyName(Command cmd) { return Shortcut(cmd).ToString(); }
         private void Add(Command cmd)
         {
             var item=new ToolStripMenuItem(Settings.Labels[(int)cmd],null,delegate { Run(cmd); });
@@ -122,8 +124,11 @@ namespace ScreenInk
         private void UpdateMenu()
         {
             foreach (var pair in commands)
-                pair.Value.ShortcutKeyDisplayString=settings.Shortcuts[(int)pair.Key].Key==Keys.None ? "" : KeyName(pair.Key);
-            commands[Command.Draw].Checked=drawing;
+                pair.Value.ShortcutKeyDisplayString=Shortcut(pair.Key).Key==Keys.None ? "" : KeyName(pair.Key);
+            commands[Command.Draw].Checked=drawing && overlay.InkVisible;
+            commands[Command.FollowWindow].Checked=overlay.FollowWindow;
+            commands[Command.Laser].Checked=laser;
+            commands[Command.ToggleInk].Text=overlay.InkVisible ? "線を非表示" : "線を表示";
             foreach (var item in commands.Values) item.Enabled=!busy && editor==null;
             finishScroll.Visible=scrollCapture!=null;
             cancelScroll.Visible=scrollCapture!=null || selectingScroll;
@@ -140,9 +145,11 @@ namespace ScreenInk
         private void RestoreMode()
         {
             if (exiting || busy || editor!=null || preview!=null) return;
-            overlay.SetMode(drawing ? ToolMode.Draw : ToolMode.Normal);
-            hotkeys.SetEscape(drawing);
-            tray.Text=drawing ? "ScreenInk  |  描画モード" : "ScreenInk  |  通常モード";
+            var mode=laser ? ToolMode.Laser : drawing && overlay.InkVisible ? ToolMode.Draw : ToolMode.Normal;
+            overlay.SetMode(mode);
+            hotkeys.SetEscape(mode!=ToolMode.Normal);
+            tray.Text=mode==ToolMode.Laser ? "ScreenInk  |  レーザーポインター" :
+                mode==ToolMode.Draw ? "ScreenInk  |  描画モード" : "ScreenInk  |  通常モード";
         }
         private void HandleEscape()
         {
@@ -157,6 +164,7 @@ namespace ScreenInk
         {
             if (selectingScroll || scrollCapture!=null) { CancelScroll(); RestoreMode(); return; }
             if (overlay.Mode==ToolMode.Draw) drawing=false;
+            if (overlay.Mode==ToolMode.Laser) { laser=false; drawing=false; }
             RestoreMode();
         }
         internal void Run(Command cmd)
@@ -178,9 +186,20 @@ namespace ScreenInk
             store.Log("操作 "+cmd);
             switch (cmd)
             {
-                case Command.Draw: drawing=!drawing; RestoreMode(); break;
-                case Command.Undo: overlay.EndGesture(); overlay.Ink.Undo(); RestoreMode(); break;
-                case Command.Clear: overlay.EndGesture(); overlay.Ink.Clear(); RestoreMode(); break;
+                case Command.Draw:
+                    drawing=laser || !drawing || !overlay.InkVisible;
+                    laser=false;
+                    if (drawing) overlay.InkVisible=true;
+                    RestoreMode();
+                    break;
+                case Command.FollowWindow:
+                    overlay.FollowWindow=!overlay.FollowWindow;
+                    RestoreMode();
+                    break;
+                case Command.Laser: laser=!laser; RestoreMode(); break;
+                case Command.ToggleInk: overlay.InkVisible=!overlay.InkVisible; RestoreMode(); break;
+                case Command.Undo: overlay.EditInk(false); RestoreMode(); break;
+                case Command.Clear: overlay.EditInk(true); RestoreMode(); break;
                 case Command.Color: case Command.Width: CyclePen(cmd); break;
                 case Command.Capture: BeginCapture(); break;
                 case Command.ScrollCapture:
@@ -331,7 +350,7 @@ namespace ScreenInk
         {
             try
             {
-                var image=CaptureOutput.Take(pendingArea,pendingWindow,overlay.Ink,out var usedScreen);
+                var image=CaptureOutput.Take(pendingArea,pendingWindow,overlay.PaintCapture,out var usedScreen);
                 PresentCapture(image,false,null,pendingWindow!=IntPtr.Zero && usedScreen);
             }
             catch (Exception ex) { store.Log("キャプチャ失敗 "+ex); MessageBox.Show(ex.Message,"ScreenInk",MessageBoxButtons.OK,MessageBoxIcon.Warning); }

@@ -174,13 +174,13 @@ namespace ScreenInk
         {
             var p=Page("ショートカット"); Add(p,Ui.Text("変更する操作を選び、新しいキーの組み合わせを入力します。",9));
             list.Columns.Add("操作",185); list.Columns.Add("キー",170);
-            for (int i=0;i<draft.Shortcuts.Length;i++) list.Items.Add(new ListViewItem(new[] { Settings.Labels[i],draft.Shortcuts[i].ToString() }));
+            for (int i=0;i<draft.Shortcuts.Length;i++) list.Items.Add(new ListViewItem(new[] { Settings.Labels[(int)draft.Shortcuts[i].Action],draft.Shortcuts[i].ToString() }));
             int n=p.RowStyles.Count; p.RowCount=n+1; p.RowStyles.Add(new RowStyle(SizeType.Percent,100)); p.Controls.Add(list,0,n);
             list.DoubleClick+=delegate { SetKey(); };
             Add(p,Ui.Row(Ui.Button("割り当てを変更…",delegate { SetKey(); }),Ui.Button("割り当てを解除",delegate
             {
                 if (list.SelectedIndices.Count==0) return;
-                int i=list.SelectedIndices[0]; UpdateKey(i,new Binding((Command)i,Keys.None,Keys.None));
+                int i=list.SelectedIndices[0]; UpdateKey(i,new Binding(draft.Shortcuts[i].Action,Keys.None,Keys.None));
             })));
             list.Items[0].Selected=true; return p;
         }
@@ -188,7 +188,7 @@ namespace ScreenInk
         {
             if (list.SelectedIndices.Count==0) return;
             int i=list.SelectedIndices[0]; listen(false);
-            try { using (var d=new KeyDialog((Command)i)) if (d.ShowDialog(this)==DialogResult.OK) UpdateKey(i,d.Result); }
+            try { using (var d=new KeyDialog(draft.Shortcuts[i].Action)) if (d.ShowDialog(this)==DialogResult.OK) UpdateKey(i,d.Result); }
             finally { listen(true); }
         }
         private void UpdateKey(int i,Binding b)

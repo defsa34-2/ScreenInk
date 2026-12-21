@@ -1,0 +1,67 @@
+name: Package ScreenInk drawing preview
+
+on:
+  push:
+    branches: [screenink-drawing]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build ScreenInk
+        shell: powershell
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (!$msbuild) { throw 'MSBuild was not found.' }
+          & $msbuild source\ScreenInk.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+          if ($LASTEXITCODE -ne 0) { throw 'ScreenInk build failed.' }
+      - name: Check legacy shortcut settings
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path 'source/bin/Release/ScreenInk.exe').Path)
+          $type = $assembly.GetType('ScreenInk.Settings', $true)
+          $settings = $type.GetMethod('Defaults').Invoke($null, $null)
+          $field = $type.GetField('Shortcuts')
+          $bindings = $field.GetValue($settings)
+          $legacy = [Array]::CreateInstance($bindings.GetType().GetElementType(), 8)
+          [Array]::Copy($bindings, $legacy, 8)
+          $legacy[0].Key = 'F9'
+          $legacy[0].Modifiers = 'None'
+          $field.SetValue($settings, $legacy)
+          $serializer = [Xml.Serialization.XmlSerializer]::new($type)
+          $stream = [IO.MemoryStream]::new()
+          try {
+            $serializer.Serialize($stream, $settings)
+            $stream.Position = 0
+            $loaded = $serializer.Deserialize($stream)
+            $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
+            $type.GetMethod('Validate', $flags).Invoke($loaded, $null)
+            if ($loaded.Shortcuts.Count -ne 11 -or $loaded.Shortcuts[0].Key.ToString() -ne 'F9' -or
+                $loaded.Shortcuts[7].Key.ToString() -ne 'G') {
+              throw 'Legacy shortcuts were changed during loading.'
+            }
+            $new = $loaded.Shortcuts | Select-Object -Skip 8
+            if (($new.Action -join ',') -ne 'FollowWindow,Laser,ToggleInk' -or
+                ($new | Where-Object { $_.Key.ToString() -ne 'None' })) {
+              throw 'New shortcuts must be present and unassigned.'
+            }
+          }
+          finally { $stream.Dispose() }
+      - name: Stage portable package
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path outputs -Force | Out-Null
+          Copy-Item source/bin/Release/ScreenInk.exe, README.md -Destination outputs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ScreenInk-Windows-Drawing
+          path: outputs/
+          if-no-files-found: error
