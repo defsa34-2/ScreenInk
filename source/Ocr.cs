@@ -25,56 +25,70 @@ namespace ScreenInk
             using (var png=new MemoryStream())
             {
                 WriteOcrImage(image,png);
+                string text=await RecognizePngAsync(executable,folder,png,3,cancellation).ConfigureAwait(false);
+                if (text.Length!=0) return text;
+
+                // Grids and isolated labels can be skipped by automatic page segmentation.
                 cancellation.ThrowIfCancellationRequested();
+                png.SetLength(0);
                 png.Position=0;
-                var start=new ProcessStartInfo
+                image.Save(png,ImageFormat.Png);
+                return await RecognizePngAsync(executable,folder,png,11,cancellation).ConfigureAwait(false);
+            }
+        }
+
+        private static async Task<string> RecognizePngAsync(string executable,string folder,Stream png,
+            int segmentationMode,CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            png.Position=0;
+            var start=new ProcessStartInfo
+            {
+                FileName=executable,
+                WorkingDirectory=folder,
+                Arguments="stdin stdout --tessdata-dir tessdata -l jpn+eng --oem 1 --psm "+segmentationMode,
+                UseShellExecute=false,
+                CreateNoWindow=true,
+                RedirectStandardInput=true,
+                RedirectStandardOutput=true,
+                RedirectStandardError=true,
+                StandardOutputEncoding=Encoding.UTF8,
+                StandardErrorEncoding=Encoding.UTF8
+            };
+            using (var process=Process.Start(start))
+            using (var inputStream=process.StandardInput.BaseStream)
+            {
+                var output=process.StandardOutput.ReadToEndAsync();
+                var errors=process.StandardError.ReadToEndAsync();
+                var input=SendImageAsync(png,inputStream,cancellation);
+                var timer=Stopwatch.StartNew();
+                try
                 {
-                    FileName=executable,
-                    WorkingDirectory=folder,
-                    Arguments="stdin stdout --tessdata-dir tessdata -l jpn+eng --oem 1 --psm 3",
-                    UseShellExecute=false,
-                    CreateNoWindow=true,
-                    RedirectStandardInput=true,
-                    RedirectStandardOutput=true,
-                    RedirectStandardError=true,
-                    StandardOutputEncoding=Encoding.UTF8,
-                    StandardErrorEncoding=Encoding.UTF8
-                };
-                using (var process=Process.Start(start))
-                using (var inputStream=process.StandardInput.BaseStream)
+                    while (!process.WaitForExit(100))
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        if (timer.Elapsed>=TimeSpan.FromMinutes(2))
+                            throw new TimeoutException("文字の読み取りが時間内に終わりませんでした。範囲を小さくしてお試しください。");
+                    }
+                    await Task.WhenAll(output,errors).ConfigureAwait(false);
+                    if (process.ExitCode!=0)
+                    {
+                        string error=errors.Result.Trim();
+                        throw new InvalidOperationException("OCRエンジンが読み取りに失敗しました。"+
+                            (error.Length==0 ? "" : Environment.NewLine+error.Substring(0,Math.Min(400,error.Length))));
+                    }
+                    return output.Result.Trim().Replace("\r\n","\n").Replace("\n",Environment.NewLine);
+                }
+                finally
                 {
-                    var output=process.StandardOutput.ReadToEndAsync();
-                    var errors=process.StandardError.ReadToEndAsync();
-                    var input=SendImageAsync(png,inputStream,cancellation);
-                    var timer=Stopwatch.StartNew();
-                    try
+                    if (!process.HasExited)
                     {
-                        while (!process.WaitForExit(100))
-                        {
-                            cancellation.ThrowIfCancellationRequested();
-                            if (timer.Elapsed>=TimeSpan.FromMinutes(2))
-                                throw new TimeoutException("文字の読み取りが時間内に終わりませんでした。範囲を小さくしてお試しください。");
-                        }
-                        await Task.WhenAll(output,errors).ConfigureAwait(false);
-                        if (process.ExitCode!=0)
-                        {
-                            string error=errors.Result.Trim();
-                            throw new InvalidOperationException("OCRエンジンが読み取りに失敗しました。"+
-                                (error.Length==0 ? "" : Environment.NewLine+error.Substring(0,Math.Min(400,error.Length))));
-                        }
-                        return output.Result.Trim().Replace("\r\n","\n").Replace("\n",Environment.NewLine);
+                        try { process.Kill(); }
+                        catch (InvalidOperationException) when (process.HasExited) { }
                     }
-                    finally
-                    {
-                        if (!process.HasExited)
-                        {
-                            try { process.Kill(); }
-                            catch (InvalidOperationException) when (process.HasExited) { }
-                        }
-                        try { await input.ConfigureAwait(false); }
-                        catch (IOException) { }
-                        catch (OperationCanceledException) { }
-                    }
+                    try { await input.ConfigureAwait(false); }
+                    catch (IOException) { }
+                    catch (OperationCanceledException) { }
                 }
             }
         }
