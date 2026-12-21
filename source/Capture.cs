@@ -250,7 +250,8 @@ namespace ScreenInk
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             status=new Label { AutoEllipsis=true, Text=result, Dock=DockStyle.Fill,Height=24,ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft };
             bottom.Controls.Add(status,0,0);
-            var buttons=Ui.Row(Ui.Button("コピー",delegate { TryCopy(); }),Ui.Button("名前を付けて保存…",delegate { SaveAs(); }),Ui.Button("閉じる",delegate { Close(); },true));
+            var buttons=Ui.Row(Ui.Button("コピー",delegate { TryCopy(); }),Ui.Button("名前を付けて保存…",delegate { SaveAs(); }),
+                Ui.Button("文字を読み取る…",delegate { ReadText(); }),Ui.Button("閉じる",delegate { Close(); },true));
             bottom.Controls.Add(buttons,0,1); layout.Controls.Add(bottom,0,2); Controls.Add(layout);
             if (scrolling) viewport.FitWidth(); else viewport.Fit();
         }
@@ -272,6 +273,10 @@ namespace ScreenInk
         {
             try { CaptureOutput.Copy(bitmap); status.Text="クリップボードにコピーしました。"; }
             catch (Exception ex) { ShowError(ex.Message); }
+        }
+        private void ReadText()
+        {
+            using (var dialog=new OcrForm(bitmap)) dialog.ShowDialog(this);
         }
         private void SaveAs()
         {

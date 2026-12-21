@@ -1,0 +1,64 @@
+name: Package ScreenInk for Windows
+
+on:
+  push:
+    paths:
+      - 'source/**'
+      - 'package-windows.ps1'
+      - '.github/workflows/package-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build portable ZIP
+        shell: powershell
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (!$msbuild) { throw 'MSBuild was not found.' }
+          $env:PATH = "$(Split-Path $msbuild);$env:PATH"
+          .\package-windows.ps1
+      - name: Smoke-test OCR from the extracted ZIP
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:RUNNER_TEMP ('ScreenInk ' + [char]0x65E5 + [char]0x672C)
+          Expand-Archive -LiteralPath .\outputs\ScreenInk-Windows-OCR.zip -DestinationPath $folder
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $ocr = Join-Path $folder 'ocr'
+          Push-Location $ocr
+          try { $languages = & .\tesseract.exe --list-langs --tessdata-dir tessdata }
+          finally { Pop-Location }
+          if ($LASTEXITCODE -ne 0 -or $languages -notcontains 'jpn' -or $languages -notcontains 'eng') {
+            throw 'The bundled OCR engine could not enumerate both languages.'
+          }
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $assembly = [Reflection.Assembly]::LoadFrom((Join-Path $folder 'ScreenInk.exe'))
+          $read = $assembly.GetType('ScreenInk.Ocr', $true).GetMethod('ReadAsync', 'NonPublic,Static')
+          $image = [Drawing.Bitmap]::new(900, 150)
+          $graphics = [Drawing.Graphics]::FromImage($image)
+          $font = [Drawing.Font]::new('Arial', 36)
+          try {
+            $graphics.Clear([Drawing.Color]::White)
+            $graphics.DrawString('ScreenInk OCR 12345', $font, [Drawing.Brushes]::Black, 20, 24)
+            $request = $read.Invoke($null, @($image, [Threading.CancellationToken]::None))
+            $result = $request.GetAwaiter().GetResult()
+            if ($result -notmatch 'ScreenInk OCR 12345') { throw "Unexpected OCR output: $result" }
+          }
+          finally {
+            $font.Dispose()
+            $graphics.Dispose()
+            $image.Dispose()
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ScreenInk-Windows-OCR
+          path: outputs/ScreenInk-Windows-OCR.zip
+          if-no-files-found: error
