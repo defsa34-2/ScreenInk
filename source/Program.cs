@@ -116,6 +116,8 @@ namespace ScreenInk
             tray.DoubleClick+=delegate { Run(Command.Settings); };
             captureDelay.Tick+=delegate { captureDelay.Stop(); FinishCapture(); };
             hotkeys.Register(settings.Shortcuts);
+            hotkeys.MenuRequested+=ShowMenuAtPointer;
+            if (!hotkeys.StartMouseMenu()) store.Log("Ctrl + Alt + 右クリックを登録できませんでした");
             if (hotkeys.Failures.Count>0)
                 Balloon("一部のショートカットを登録できませんでした","トレイの「ショートカットの登録状況」で確認できます。");
             else Balloon("ScreenInk を起動しました","描画切替  "+KeyName(Command.Draw)+"\n右クリックで設定を開けます。");
@@ -178,8 +180,15 @@ namespace ScreenInk
         {
             tray.Icon=scrollCapture!=null ? scrollingIcon : overlay.FollowWindow ? windowInkIcon : icon;
         }
+        private void ShowMenuAtPointer(Point position)
+        {
+            if (exiting) return;
+            if (menu.Visible) menu.Close();
+            menu.Show(position);
+        }
         private void HandleEscape()
         {
+            if (menu.Visible) { menu.Close(); return; }
             if (scrollCapture!=null) FinishScrollHere();
             else CancelTool();
         }

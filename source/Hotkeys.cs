@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -8,14 +9,75 @@ namespace ScreenInk
 {
     internal sealed class Hotkeys : NativeWindow, IDisposable
     {
-        private const int Base=100, EscapeId=200;
+        private const int Base=100, EscapeId=200, ShowMenuMessage=0x8001;
+        private const int RightDown=0x204, RightUp=0x205;
+        private delegate IntPtr MouseHook(int code,IntPtr message,IntPtr data);
+        [DllImport("user32.dll",SetLastError=true)]
+        private static extern IntPtr SetWindowsHookEx(int kind,MouseHook callback,IntPtr module,uint thread);
+        [DllImport("user32.dll")]
+        private static extern bool UnhookWindowsHookEx(IntPtr hook);
+        [DllImport("user32.dll")]
+        private static extern IntPtr CallNextHookEx(IntPtr hook,int code,IntPtr message,IntPtr data);
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
+        private static extern IntPtr GetModuleHandle(string name);
+
+        private readonly MouseHook mouseCallback;
+        private IntPtr mouseHook;
+        private bool menuClickHeld;
         private readonly HashSet<int> active = new HashSet<int>();
         internal event Action<Command> Pressed;
         internal event Action EscapePressed, DisplayChanged;
+        internal event Action<Point> MenuRequested;
         internal Hotkeys()
         {
             CreateHandle(new CreateParams { Caption="ScreenInk Shortcuts", ExStyle=0x80 });
+            mouseCallback=HandleMouse;
         }
+        internal bool StartMouseMenu()
+        {
+            mouseHook=SetWindowsHookEx(14,mouseCallback,GetModuleHandle(null),0);
+            return mouseHook!=IntPtr.Zero;
+        }
+        private IntPtr HandleMouse(int code,IntPtr message,IntPtr data)
+        {
+            int button=message.ToInt32();
+            if (code>=0 && (button==RightDown || button==RightUp))
+            {
+                bool menuModifiers=button==RightDown && IsDown(Keys.ControlKey) && IsDown(Keys.Menu) &&
+                    !IsDown(Keys.ShiftKey) && !IsDown(Keys.LWin) && !IsDown(Keys.RWin);
+                if (RouteMenuMouseButton(button,menuModifiers,out bool openMenu))
+                {
+                    if (openMenu)
+                    {
+                        // MSLLHOOKSTRUCT begins with a screen-coordinate POINT.
+                        int x=Marshal.ReadInt32(data,0), y=Marshal.ReadInt32(data,4);
+                        PostMessage(Handle,ShowMenuMessage,new IntPtr(x),new IntPtr(y));
+                    }
+                    return new IntPtr(1);
+                }
+            }
+            return CallNextHookEx(IntPtr.Zero,code,message,data);
+        }
+        private static bool IsDown(Keys key) { return GetAsyncKeyState((int)key)<0; }
+
+        private bool RouteMenuMouseButton(int button,bool menuModifiers,out bool openMenu)
+        {
+            openMenu=false;
+            if (button==RightDown)
+            {
+                menuClickHeld=menuModifiers;
+                return menuClickHeld;
+            }
+            if (button!=RightUp || !menuClickHeld) return false;
+            menuClickHeld=false;
+            openMenu=true;
+            return true;
+        }
+
         internal readonly Dictionary<Command,string> Failures = new Dictionary<Command,string>();
         internal void Register(IEnumerable<Binding> bindings)
         {
@@ -50,6 +112,11 @@ namespace ScreenInk
         }
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg==ShowMenuMessage)
+            {
+                MenuRequested?.Invoke(new Point(m.WParam.ToInt32(),m.LParam.ToInt32()));
+                return;
+            }
             if (m.Msg==0x312)
             {
                 int id=m.WParam.ToInt32();
@@ -60,6 +127,10 @@ namespace ScreenInk
             if (m.Msg==0x7E) DisplayChanged?.Invoke();
             base.WndProc(ref m);
         }
-        public void Dispose() { Clear(); SetEscape(false); DestroyHandle(); }
+        public void Dispose()
+        {
+            if (mouseHook!=IntPtr.Zero) UnhookWindowsHookEx(mouseHook);
+            Clear(); SetEscape(false); DestroyHandle();
+        }
     }
 }

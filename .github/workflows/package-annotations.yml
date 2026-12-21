@@ -2,7 +2,7 @@ name: Package ScreenInk for Windows
 
 on:
   push:
-    branches: [main, screenink-drawing]
+    branches: [main, screenink-drawing, screenink-mouse-menu]
   workflow_dispatch:
 
 permissions:
@@ -124,6 +124,36 @@ jobs:
             }
           }
           finally { $overlay.Dispose() }
+      - name: Check pointer menu gesture
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path 'source/bin/Release/ScreenInk.exe').Path)
+          $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
+          $type = $assembly.GetType('ScreenInk.Hotkeys', $true)
+          $hotkeys = [Activator]::CreateInstance($type, $true)
+          try {
+            if (!$type.GetMethod('StartMouseMenu', $flags).Invoke($hotkeys, $null)) {
+              throw 'The pointer menu hook could not be installed.'
+            }
+            $route = $type.GetMethod('RouteMenuMouseButton', $flags)
+            $cases = @(
+              @{ Button = 0x204; Modifiers = $false; Consume = $false; Open = $false },
+              @{ Button = 0x205; Modifiers = $true;  Consume = $false; Open = $false },
+              @{ Button = 0x204; Modifiers = $true;  Consume = $true;  Open = $false },
+              @{ Button = 0x205; Modifiers = $false; Consume = $true;  Open = $true  },
+              @{ Button = 0x204; Modifiers = $false; Consume = $false; Open = $false },
+              @{ Button = 0x205; Modifiers = $false; Consume = $false; Open = $false }
+            )
+            foreach ($case in $cases) {
+              $parameters = [object[]]@($case.Button, $case.Modifiers, $false)
+              $consumed = $route.Invoke($hotkeys, $parameters)
+              if ($consumed -ne $case.Consume -or $parameters[2] -ne $case.Open) {
+                throw 'The right-click was not routed as expected.'
+              }
+            }
+          }
+          finally { $hotkeys.Dispose() }
       - name: Stage portable package
         shell: powershell
         run: |
