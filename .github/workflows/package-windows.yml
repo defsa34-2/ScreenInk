@@ -42,7 +42,8 @@ jobs:
           }
           Add-Type -AssemblyName System.Drawing, System.Windows.Forms
           $assembly = [Reflection.Assembly]::LoadFrom((Join-Path $folder 'ScreenInk.exe'))
-          $read = $assembly.GetType('ScreenInk.Ocr', $true).GetMethod('ReadAsync', 'NonPublic,Static')
+          $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static
+          $read = $assembly.GetType('ScreenInk.Ocr', $true).GetMethod('ReadAsync', $flags)
           $image = [Drawing.Bitmap]::new((Join-Path $env:GITHUB_WORKSPACE 'tests/ocr-sample.png'))
           try {
             $request = $read.Invoke($null, @($image, [Threading.CancellationToken]::None))
@@ -66,5 +67,5 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ScreenInk-Windows-OCR
-          path: outputs/ScreenInk-Windows-OCR.zip
+          path: ${{ runner.temp }}/ScreenInk 日本
           if-no-files-found: error
