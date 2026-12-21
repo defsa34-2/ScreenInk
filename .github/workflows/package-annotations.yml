@@ -1,8 +1,8 @@
-name: Package ScreenInk drawing preview
+name: Package ScreenInk for Windows
 
 on:
   push:
-    branches: [screenink-drawing]
+    branches: [main, screenink-drawing]
   workflow_dispatch:
 
 permissions:
@@ -35,6 +35,11 @@ jobs:
           [Array]::Copy($bindings, $legacy, 8)
           $legacy[0].Key = 'F9'
           $legacy[0].Modifiers = 'None'
+          $legacy[1].Key = 'H'
+          $legacy[5].Key = 'None'
+          $legacy[5].Modifiers = 'None'
+          $legacy[6].Key = 'None'
+          $legacy[6].Modifiers = 'None'
           $field.SetValue($settings, $legacy)
           $serializer = [Xml.Serialization.XmlSerializer]::new($type)
           $stream = [IO.MemoryStream]::new()
@@ -45,6 +50,7 @@ jobs:
             $legacyXml.Load($stream)
             $legacyElement = $legacyXml.DocumentElement.SelectSingleNode('LaserTrailMilliseconds')
             [void]$legacyXml.DocumentElement.RemoveChild($legacyElement)
+            [void]$legacyXml.DocumentElement.RemoveChild($legacyXml.DocumentElement.SelectSingleNode('ShortcutDefaultsVersion'))
             $reader = [Xml.XmlNodeReader]::new($legacyXml)
             try { $loaded = $serializer.Deserialize($reader) }
             finally { $reader.Dispose() }
@@ -66,10 +72,21 @@ jobs:
                 $loaded.Shortcuts[7].Key.ToString() -ne 'G') {
               throw 'Legacy shortcuts were changed during loading.'
             }
-            $new = $loaded.Shortcuts | Select-Object -Skip 8
-            if (($new.Action -join ',') -ne 'FollowWindow,Laser,ToggleInk' -or
-                ($new | Where-Object { $_.Key.ToString() -ne 'None' })) {
-              throw 'New shortcuts must be present and unassigned.'
+            if (($loaded.Shortcuts.Key -join ',') -ne 'F9,H,T,R,O,Z,X,G,W,L,None') {
+              throw 'Shortcut defaults displaced a legacy binding or did not fill a free key.'
+            }
+            if (($settings.Shortcuts.Key -join ',') -ne 'F9,H,T,R,O,None,None,G') {
+              throw 'The saved legacy shortcut fixture was mutated.'
+            }
+            $fresh = $type.GetMethod('Defaults').Invoke($null, $null)
+            if (($fresh.Shortcuts.Key -join ',') -ne 'D,C,T,R,O,Z,X,G,W,L,H') {
+              throw 'A fresh install must have defaults for all drawing operations.'
+            }
+            $fresh.Shortcuts[8].Key = 'None'
+            $fresh.Shortcuts[8].Modifiers = 'None'
+            $type.GetMethod('Validate', $flags).Invoke($fresh, $null)
+            if ($fresh.Shortcuts[8].Key.ToString() -ne 'None') {
+              throw 'A user-cleared binding was restored after migration.'
             }
           }
           finally { $stream.Dispose() }
@@ -114,6 +131,6 @@ jobs:
           Copy-Item source/bin/Release/ScreenInk.exe, README.md -Destination outputs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ScreenInk-Windows-Drawing
+          name: ScreenInk-Windows
           path: outputs/
           if-no-files-found: error

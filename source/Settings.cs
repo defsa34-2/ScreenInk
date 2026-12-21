@@ -62,21 +62,27 @@ namespace ScreenInk
         internal const int MinLaserTrailMilliseconds=100, MaxLaserTrailMilliseconds=10000;
         public int LaserTrailMilliseconds=900;
         public Binding[] Shortcuts;
+        public int ShortcutDefaultsVersion;
+        private const int CurrentShortcutDefaultsVersion=1;
 
         public static readonly string[] Labels = { "描画 / 通常モード", "次のペン色", "次の線幅", "キャプチャ", "設定を開く", "線を1本戻す", "すべての線を消す", "スクロールキャプチャ", "", "", "",
             "ウィンドウごとに描画", "レーザーポインター", "線の表示 / 非表示" };
         internal static readonly string[] CaptureLabels = { "範囲", "ウィンドウ", "全画面" };
         public static Settings Defaults()
         {
-            Keys[] keys = { Keys.D, Keys.C, Keys.T, Keys.R, Keys.O, Keys.None, Keys.None, Keys.G };
+            Keys[] keys = { Keys.D, Keys.C, Keys.T, Keys.R, Keys.O, Keys.Z, Keys.X, Keys.G };
             return new Settings {
                 Colors = new[] { "#FF455E", "#FFD23F", "#24CF9A", "#4599FF", "#A97CFF", "#FFFFFF" },
                 Widths = new[] { 3, 6, 12, 24 }, WidthIndex = 1, Opacity = 65, Preview = true,
                 Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "ScreenInk"),
                 Output = OutputMode.Clipboard,
-                Shortcuts = keys.Select((k, i) => new Binding((Command)i, k, k == Keys.None ? Keys.None : Keys.Control | Keys.Alt))
-                    .Concat(new[] { Command.FollowWindow, Command.Laser, Command.ToggleInk }
-                        .Select(command=>new Binding(command,Keys.None,Keys.None))).ToArray()
+                ShortcutDefaultsVersion=CurrentShortcutDefaultsVersion,
+                Shortcuts = keys.Select((key,index)=>new Binding((Command)index,key,Keys.Control | Keys.Alt))
+                    .Concat(new[] {
+                        new Binding(Command.FollowWindow,Keys.W,Keys.Control | Keys.Alt),
+                        new Binding(Command.Laser,Keys.L,Keys.Control | Keys.Alt),
+                        new Binding(Command.ToggleInk,Keys.H,Keys.Control | Keys.Alt)
+                    }).ToArray()
             };
         }
         public Settings Copy()
@@ -108,11 +114,19 @@ namespace ScreenInk
                 var legacy = supplied.FirstOrDefault(b => b.Action == Command.Region);
                 if (legacy != null) supplied.Add(new Binding(Command.Capture, legacy.Key, legacy.Modifiers));
             }
-            Shortcuts = defaults.Shortcuts.Select(d => supplied.FirstOrDefault(b => b.Action == d.Action) ?? d).ToArray();
-            var scroll = Shortcuts[(int)Command.ScrollCapture];
-            if (!supplied.Any(b => b.Action == Command.ScrollCapture) &&
-                Shortcuts.Any(b => b != scroll && b.Key == scroll.Key && b.Modifiers == scroll.Modifiers))
-                Shortcuts[(int)Command.ScrollCapture] = new Binding(Command.ScrollCapture, Keys.None, Keys.None);
+            var bindings=defaults.Shortcuts.ToDictionary(d=>d.Action,d=>supplied.FirstOrDefault(b=>b.Action==d.Action));
+            var reserved=new HashSet<(Keys Key,Keys Modifiers)>(bindings.Values
+                .Where(b=>b!=null && b.Key!=Keys.None).Select(b=>(b.Key,b.Modifiers)));
+            bool upgrade=ShortcutDefaultsVersion<CurrentShortcutDefaultsVersion;
+            Shortcuts=defaults.Shortcuts.Select(d=>
+            {
+                var assigned=bindings[d.Action];
+                bool useNewDefault=upgrade && (d.Action==Command.Undo || d.Action==Command.Clear ||
+                    d.Action==Command.FollowWindow || d.Action==Command.Laser || d.Action==Command.ToggleInk);
+                if (assigned!=null && (assigned.Key!=Keys.None || !useNewDefault)) return assigned;
+                return reserved.Add((d.Key,d.Modifiers)) ? d : new Binding(d.Action,Keys.None,Keys.None);
+            }).ToArray();
+            ShortcutDefaultsVersion=Math.Max(ShortcutDefaultsVersion,CurrentShortcutDefaultsVersion);
         }
         internal static bool IsColor(string s)
         {
