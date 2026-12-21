@@ -29,6 +29,22 @@ namespace ScreenInk
         }
         internal static Icon AppIcon() { return Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone(); }
 
+        internal static Icon WindowInkIcon()
+        {
+            using (var image=new Bitmap(32,32))
+            using (var graphics=Graphics.FromImage(image))
+            using (var frame=new Pen(Color.White,2.5f))
+            {
+                graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                graphics.FillEllipse(Brushes.RoyalBlue,1,1,30,30);
+                graphics.DrawRectangle(frame,7,9,18,14);
+                graphics.DrawLine(frame,8,13,24,13);
+                IntPtr handle=image.GetHicon();
+                try { return (Icon)Icon.FromHandle(handle).Clone(); }
+                finally { Native.DestroyIcon(handle); }
+            }
+        }
+
         internal static Icon ScrollIcon()
         {
             using (var image=new Bitmap(32,32))

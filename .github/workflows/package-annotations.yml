@@ -73,6 +73,40 @@ jobs:
             }
           }
           finally { $stream.Dispose() }
+      - name: Check independent laser trail expiration
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path 'source/bin/Release/ScreenInk.exe').Path)
+          $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
+          $settings = $assembly.GetType('ScreenInk.Settings', $true).GetMethod('Defaults').Invoke($null, $null)
+          $overlayType = $assembly.GetType('ScreenInk.Overlay', $true)
+          $overlay = $overlayType.GetConstructor($flags, $null, [Type[]]@($settings.GetType()), $null).Invoke(@($settings))
+          try {
+            $strokeType = $assembly.GetType('ScreenInk.Stroke', $true)
+            $constructor = $strokeType.GetConstructor($flags, $null, [Type[]]@([Drawing.Point], [Drawing.Color], [int]), $null)
+            $active = $overlayType.GetField('laserStroke', $flags)
+            $trails = $overlayType.GetField('laserTrails', $flags).GetValue($overlay)
+            $finish = $overlayType.GetMethod('FinishLaserStroke', $flags)
+            $expire = $overlayType.GetMethod('ExpireLaserTrails', $flags)
+
+            $settings.LaserTrailMilliseconds = 100
+            $first = $constructor.Invoke(@([Drawing.Point]::new(10,10), [Drawing.Color]::Red, 6))
+            $active.SetValue($overlay, $first)
+            $finish.Invoke($overlay, $null)
+            $settings.LaserTrailMilliseconds = 10000
+            $second = $constructor.Invoke(@([Drawing.Point]::new(20,20), [Drawing.Color]::Red, 6))
+            $active.SetValue($overlay, $second)
+            $finish.Invoke($overlay, $null)
+            if ($trails.Count -ne 2) { throw 'Starting a second trail removed the first trail.' }
+            Start-Sleep -Milliseconds 150
+            $expire.Invoke($overlay, $null)
+            if ($trails.Count -ne 1 -or ![object]::ReferenceEquals($trails[0].Item1, $second)) {
+              throw 'The two laser trails did not expire independently.'
+            }
+          }
+          finally { $overlay.Dispose() }
       - name: Stage portable package
         shell: powershell
         run: |

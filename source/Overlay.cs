@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -24,7 +26,8 @@ namespace ScreenInk
         private bool dragging, hidden = true;
         private IntPtr penCursor, laserCursor;
         private Stroke laserStroke;
-        private readonly Timer laserExpiry=new Timer();
+        private readonly List<(Stroke Stroke,long ExpiresAt)> laserTrails=new List<(Stroke,long)>();
+        private readonly Timer laserExpiry=new Timer { Interval=25 };
         private readonly Timer windowPoll=new Timer { Interval=100 };
         private readonly Timer timer = new Timer { Interval=16 };
 
@@ -35,7 +38,7 @@ namespace ScreenInk
                 ExStyle=Layered|Transparent|NoActivate|ToolWindow|Topmost });
             timer.Tick += delegate { timer.Stop(); Flush(); };
             windowPoll.Tick+=delegate { UpdateWindowInk(); };
-            laserExpiry.Tick+=delegate { ClearLaser(); };
+            laserExpiry.Tick+=delegate { ExpireLaserTrails(); };
             desktop=SystemInformation.VirtualScreen;
         }
         internal void ChangeDesktop()
@@ -90,7 +93,7 @@ namespace ScreenInk
         }
         internal void EndGesture()
         {
-            if (active!=null && active==laserStroke) StartLaserExpiry();
+            if (active!=null && active==laserStroke) FinishLaserStroke();
             dragging=false; active=null;
             if (Handle!=IntPtr.Zero && Native.GetCapture()==Handle) Native.ReleaseCapture();
         }
@@ -126,14 +129,35 @@ namespace ScreenInk
             if (FollowWindow) windowInk.Paint(graphics,area);
             else ink.Paint(graphics,area);
         }
-        private void StartLaserExpiry()
+        private void FinishLaserStroke()
         {
-            laserExpiry.Interval=Settings.LaserTrailMilliseconds;
+            long duration=Stopwatch.Frequency*Settings.LaserTrailMilliseconds/1000;
+            laserTrails.Add((laserStroke,Stopwatch.GetTimestamp()+duration));
+            laserStroke=null;
             laserExpiry.Start();
+        }
+        private void ExpireLaserTrails()
+        {
+            long now=Stopwatch.GetTimestamp();
+            for (int i=laserTrails.Count-1;i>=0;i--)
+            {
+                var trail=laserTrails[i];
+                if (trail.ExpiresAt>now) continue;
+                Damage(trail.Stroke.Bounds);
+                trail.Stroke.Dispose();
+                laserTrails.RemoveAt(i);
+            }
+            if (laserTrails.Count==0) laserExpiry.Stop();
         }
         private void ClearLaser()
         {
             laserExpiry.Stop();
+            foreach (var trail in laserTrails)
+            {
+                Damage(trail.Stroke.Bounds);
+                trail.Stroke.Dispose();
+            }
+            laserTrails.Clear();
             if (laserStroke==null) return;
             Damage(laserStroke.Bounds);
             laserStroke.Dispose();
@@ -179,10 +203,12 @@ namespace ScreenInk
                 }
                 g.CompositingMode=CompositingMode.SourceOver;
                 if (Mode!=ToolMode.ScrollTarget) PaintInk(g,area);
-                if (Mode==ToolMode.Laser && laserStroke!=null)
+                if (Mode==ToolMode.Laser)
                 {
                     g.SmoothingMode=SmoothingMode.AntiAlias;
-                    laserStroke.Paint(g);
+                    foreach (var trail in laserTrails)
+                        if (trail.Stroke.Bounds.IntersectsWith(area)) trail.Stroke.Paint(g);
+                    if (laserStroke!=null && laserStroke.Bounds.IntersectsWith(area)) laserStroke.Paint(g);
                 }
                 if (!selection.IsEmpty && (Mode==ToolMode.Region || Mode==ToolMode.Window || Mode==ToolMode.ScrollTarget))
                 {
@@ -210,7 +236,7 @@ namespace ScreenInk
             if (m.Msg==0x20 && Mode!=ToolMode.Normal) { Native.SetCursor(CursorHandle()); m.Result=new IntPtr(1); return; }
             if (m.Msg==0x215)
             {
-                if (active!=null && active==laserStroke) StartLaserExpiry();
+                if (active!=null && active==laserStroke) FinishLaserStroke();
                 active=null; dragging=false;
             }
             if (Mode!=ToolMode.Normal && !hidden)
@@ -235,7 +261,7 @@ namespace ScreenInk
                         }
                         else if (Mode==ToolMode.Laser)
                         {
-                            ClearLaser();
+                            EndGesture();
                             active=laserStroke=new Stroke(p,Color.FromArgb(220,255,45,64),6);
                             Damage(laserStroke.Bounds);
                         }

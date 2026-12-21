@@ -54,6 +54,10 @@ namespace ScreenInk
         private readonly ContextMenuStrip menu=new ContextMenuStrip();
         private readonly Icon icon=Ui.AppIcon();
         private readonly Icon scrollingIcon=Ui.ScrollIcon();
+        private readonly Icon windowInkIcon=Ui.WindowInkIcon();
+        private readonly ToolStripMenuItem inkScope=new ToolStripMenuItem();
+        private readonly ToolStripMenuItem desktopInkItem=new ToolStripMenuItem("画面全体");
+        private readonly ToolStripMenuItem windowInkItem=new ToolStripMenuItem("アクティブウィンドウ");
         private readonly Dictionary<Command,ToolStripMenuItem> commands=new Dictionary<Command,ToolStripMenuItem>();
         private readonly ToolStripMenuItem keyStatus=new ToolStripMenuItem("ショートカットの登録状況…");
         private readonly ToolStripMenuItem captureModes=new ToolStripMenuItem("キャプチャモード");
@@ -75,13 +79,22 @@ namespace ScreenInk
             overlay=new Overlay(settings);
             overlay.Selected+=RegionSelected; overlay.Cancelled+=CancelTool;
             overlay.ScrollTargetSelected+=StartScrollCapture;
-            hotkeys.Pressed+=Run; hotkeys.EscapePressed+=HandleEscape;
+            hotkeys.Pressed+=command=>Run(command); hotkeys.EscapePressed+=HandleEscape;
             hotkeys.DisplayChanged+=delegate
             {
                 captureDelay.Stop(); CancelScroll(); busy=false; overlay.ChangeDesktop(); RestoreMode();
             };
-            Add(Command.Draw); Add(Command.Color); Add(Command.Width); Add(Command.Undo); Add(Command.Clear);
-            Add(Command.FollowWindow); Add(Command.Laser); Add(Command.ToggleInk);
+            Add(Command.Draw); Add(Command.Laser);
+            desktopInkItem.Click+=delegate { Run(Command.FollowWindow,false); };
+            windowInkItem.Click+=delegate { Run(Command.FollowWindow,true); };
+            inkScope.DropDownItems.Add(desktopInkItem);
+            inkScope.DropDownItems.Add(windowInkItem);
+            menu.Items.Add(inkScope);
+            var pen=new ToolStripMenuItem("ペン");
+            Add(Command.Color,pen.DropDownItems); Add(Command.Width,pen.DropDownItems);
+            menu.Items.Add(pen);
+            menu.Items.Add(new ToolStripSeparator());
+            Add(Command.ToggleInk); Add(Command.Undo); Add(Command.Clear);
             menu.Items.Add(new ToolStripSeparator());
             Add(Command.Capture);
             foreach (CaptureMode mode in Enum.GetValues(typeof(CaptureMode)))
@@ -116,17 +129,21 @@ namespace ScreenInk
         }
         private Binding Shortcut(Command cmd) { return settings.Shortcuts.First(binding=>binding.Action==cmd); }
         private string KeyName(Command cmd) { return Shortcut(cmd).ToString(); }
-        private void Add(Command cmd)
+        private void Add(Command cmd,ToolStripItemCollection items=null)
         {
             var item=new ToolStripMenuItem(Settings.Labels[(int)cmd],null,delegate { Run(cmd); });
-            menu.Items.Add(item); commands[cmd]=item;
+            (items??menu.Items).Add(item); commands[cmd]=item;
         }
         private void UpdateMenu()
         {
             foreach (var pair in commands)
                 pair.Value.ShortcutKeyDisplayString=Shortcut(pair.Key).Key==Keys.None ? "" : KeyName(pair.Key);
             commands[Command.Draw].Checked=drawing && overlay.InkVisible;
-            commands[Command.FollowWindow].Checked=overlay.FollowWindow;
+            inkScope.Enabled=!busy && editor==null;
+            desktopInkItem.Checked=!overlay.FollowWindow;
+            windowInkItem.Checked=overlay.FollowWindow;
+            inkScope.Text=overlay.FollowWindow ? "描画先（アクティブウィンドウ）" : "描画先（画面全体）";
+            inkScope.ShortcutKeyDisplayString=Shortcut(Command.FollowWindow).Key==Keys.None ? "" : KeyName(Command.FollowWindow);
             string inkTarget=overlay.FollowWindow ? "このウィンドウの線" : "画面全体の線";
             commands[Command.Undo].Text=inkTarget+"を1本戻す";
             commands[Command.Clear].Text=inkTarget+"をすべて消す";
@@ -150,11 +167,16 @@ namespace ScreenInk
             if (exiting || busy || editor!=null || preview!=null) return;
             var mode=laser ? ToolMode.Laser : drawing && overlay.InkVisible ? ToolMode.Draw : ToolMode.Normal;
             overlay.SetMode(mode);
+            UpdateTrayIcon();
             hotkeys.SetEscape(mode!=ToolMode.Normal);
             string scope=overlay.FollowWindow ? "ウィンドウごと" : "画面全体";
             string state=mode==ToolMode.Draw ? "描画" : overlay.InkVisible ? "通常" : "線を非表示";
             tray.Text=mode==ToolMode.Laser ? "ScreenInk  |  レーザーポインター" :
                 "ScreenInk  |  "+scope+"（"+state+"）";
+        }
+        private void UpdateTrayIcon()
+        {
+            tray.Icon=scrollCapture!=null ? scrollingIcon : overlay.FollowWindow ? windowInkIcon : icon;
         }
         private void HandleEscape()
         {
@@ -172,7 +194,7 @@ namespace ScreenInk
             if (overlay.Mode==ToolMode.Laser) { laser=false; drawing=false; }
             RestoreMode();
         }
-        internal void Run(Command cmd)
+        internal void Run(Command cmd,bool? followWindow=null)
         {
             if (exiting) return;
             if (scrollCapture!=null && cmd==Command.ScrollCapture)
@@ -198,7 +220,7 @@ namespace ScreenInk
                     RestoreMode();
                     break;
                 case Command.FollowWindow:
-                    overlay.FollowWindow=!overlay.FollowWindow;
+                    overlay.FollowWindow=followWindow ?? !overlay.FollowWindow;
                     RestoreMode();
                     break;
                 case Command.Laser: laser=!laser; RestoreMode(); break;
@@ -244,7 +266,7 @@ namespace ScreenInk
             busy=true;
             tray.Text="ScreenInk  |  スクロール撮影中 (Esc / マウス移動で終了)";
             scrollCapture=new ScrollCapture(scrollArea,target,window,()=>menu.Visible,FinishScrollCapture,settings.ScrollTolerance);
-            tray.Icon=scrollingIcon;
+            UpdateTrayIcon();
         }
         private void CancelScroll()
         {
@@ -253,7 +275,7 @@ namespace ScreenInk
             scrollCapture.Dispose();
             scrollCapture=null;
             busy=false;
-            tray.Icon=icon;
+            UpdateTrayIcon();
         }
         private void FinishScrollCapture(Bitmap image,string reason)
         {
@@ -399,7 +421,7 @@ namespace ScreenInk
             {
                 disposed=true;
                 Application.ThreadException-=ThreadError; store.Log("終了"); exiting=true; CancelScroll();
-                tray.Visible=false; tray.Dispose(); menu.Dispose(); icon.Dispose(); scrollingIcon.Dispose(); captureDelay.Dispose();
+                tray.Visible=false; tray.Dispose(); menu.Dispose(); icon.Dispose(); scrollingIcon.Dispose(); windowInkIcon.Dispose(); captureDelay.Dispose();
                 editor?.Dispose(); preview?.Dispose(); hotkeys.Dispose(); overlay.Dispose();
             }
             base.Dispose(disposing);
