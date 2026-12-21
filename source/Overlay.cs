@@ -24,7 +24,7 @@ namespace ScreenInk
         private bool dragging, hidden = true;
         private IntPtr penCursor, laserCursor;
         private Stroke laserStroke;
-        private readonly Timer laserExpiry=new Timer { Interval=900 };
+        private readonly Timer laserExpiry=new Timer();
         private readonly Timer windowPoll=new Timer { Interval=100 };
         private readonly Timer timer = new Timer { Interval=16 };
 
@@ -90,7 +90,7 @@ namespace ScreenInk
         }
         internal void EndGesture()
         {
-            if (active!=null && active==laserStroke) laserExpiry.Start();
+            if (active!=null && active==laserStroke) StartLaserExpiry();
             dragging=false; active=null;
             if (Handle!=IntPtr.Zero && Native.GetCapture()==Handle) Native.ReleaseCapture();
         }
@@ -125,6 +125,11 @@ namespace ScreenInk
             if (!InkVisible) return;
             if (FollowWindow) windowInk.Paint(graphics,area);
             else ink.Paint(graphics,area);
+        }
+        private void StartLaserExpiry()
+        {
+            laserExpiry.Interval=Settings.LaserTrailMilliseconds;
+            laserExpiry.Start();
         }
         private void ClearLaser()
         {
@@ -205,7 +210,7 @@ namespace ScreenInk
             if (m.Msg==0x20 && Mode!=ToolMode.Normal) { Native.SetCursor(CursorHandle()); m.Result=new IntPtr(1); return; }
             if (m.Msg==0x215)
             {
-                if (active!=null && active==laserStroke) laserExpiry.Start();
+                if (active!=null && active==laserStroke) StartLaserExpiry();
                 active=null; dragging=false;
             }
             if (Mode!=ToolMode.Normal && !hidden)

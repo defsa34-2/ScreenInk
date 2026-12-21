@@ -127,6 +127,9 @@ namespace ScreenInk
                 pair.Value.ShortcutKeyDisplayString=Shortcut(pair.Key).Key==Keys.None ? "" : KeyName(pair.Key);
             commands[Command.Draw].Checked=drawing && overlay.InkVisible;
             commands[Command.FollowWindow].Checked=overlay.FollowWindow;
+            string inkTarget=overlay.FollowWindow ? "このウィンドウの線" : "画面全体の線";
+            commands[Command.Undo].Text=inkTarget+"を1本戻す";
+            commands[Command.Clear].Text=inkTarget+"をすべて消す";
             commands[Command.Laser].Checked=laser;
             commands[Command.ToggleInk].Text=overlay.InkVisible ? "線を非表示" : "線を表示";
             foreach (var item in commands.Values) item.Enabled=!busy && editor==null;
@@ -148,8 +151,10 @@ namespace ScreenInk
             var mode=laser ? ToolMode.Laser : drawing && overlay.InkVisible ? ToolMode.Draw : ToolMode.Normal;
             overlay.SetMode(mode);
             hotkeys.SetEscape(mode!=ToolMode.Normal);
+            string scope=overlay.FollowWindow ? "ウィンドウごと" : "画面全体";
+            string state=mode==ToolMode.Draw ? "描画" : overlay.InkVisible ? "通常" : "線を非表示";
             tray.Text=mode==ToolMode.Laser ? "ScreenInk  |  レーザーポインター" :
-                mode==ToolMode.Draw ? "ScreenInk  |  描画モード" : "ScreenInk  |  通常モード";
+                "ScreenInk  |  "+scope+"（"+state+"）";
         }
         private void HandleEscape()
         {

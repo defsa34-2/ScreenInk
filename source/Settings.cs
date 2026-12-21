@@ -59,6 +59,8 @@ namespace ScreenInk
         public OutputMode Output;
         public CaptureMode CaptureMode;
         public int ScrollTolerance = 15;
+        internal const int MinLaserTrailMilliseconds=100, MaxLaserTrailMilliseconds=10000;
+        public int LaserTrailMilliseconds=900;
         public Binding[] Shortcuts;
 
         public static readonly string[] Labels = { "描画 / 通常モード", "次のペン色", "次の線幅", "キャプチャ", "設定を開く", "線を1本戻す", "すべての線を消す", "スクロールキャプチャ", "", "", "",
@@ -97,6 +99,7 @@ namespace ScreenInk
             WidthIndex = Math.Max(0, Math.Min(WidthIndex, Widths.Length - 1));
             Opacity = Math.Max(5, Math.Min(95, Opacity));
             ScrollTolerance = Math.Max(0, Math.Min(40, ScrollTolerance));
+            LaserTrailMilliseconds=Math.Max(MinLaserTrailMilliseconds,Math.Min(MaxLaserTrailMilliseconds,LaserTrailMilliseconds));
             if (string.IsNullOrWhiteSpace(Folder)) Folder = defaults.Folder;
             var supplied = (Shortcuts ?? new Binding[0]).Where(b => b != null && Binding.Valid(b.Key, b.Modifiers)).ToList();
             // The old range shortcut becomes the single capture shortcut.

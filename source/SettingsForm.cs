@@ -18,6 +18,11 @@ namespace ScreenInk
         private readonly List<Button> nav=new List<Button>();
         private readonly ComboBox colors=Combo(), widths=Combo(), output=Combo();
         private readonly NumericUpDown number=new NumericUpDown { Minimum=1,Maximum=128,Width=64,TextAlign=HorizontalAlignment.Center };
+        private readonly NumericUpDown laserSeconds=new NumericUpDown
+        {
+            Minimum=Settings.MinLaserTrailMilliseconds/1000m,Maximum=Settings.MaxLaserTrailMilliseconds/1000m,
+            DecimalPlaces=1,Increment=0.1m,Width=70
+        };
         private readonly TrackBar opacity=new TrackBar { Minimum=5,Maximum=95,TickFrequency=10,Width=236 };
         private readonly Label percent=Ui.Text("");
         private readonly Panel sample=new Panel { Height=52,Dock=DockStyle.Top,BackColor=Color.White,Margin=new Padding(0,4,0,0) };
@@ -103,7 +108,11 @@ namespace ScreenInk
                 using (var pen=new Pen(Color.FromArgb((draft.Opacity*255+50)/100,draft.InkColor),draft.Width) { StartCap=LineCap.Round,EndCap=LineCap.Round })
                     g.DrawBezier(pen,16,32,w*.34f,-12,w*.56f,65,w-16,20);
             };
-            Add(p,sample); return p;
+            Add(p,sample);
+            Add(p,Label("レーザーの軌跡が消えるまで（秒）"));
+            laserSeconds.Value=draft.LaserTrailMilliseconds/1000m;
+            Add(p,Ui.Row(laserSeconds,Ui.Text("マウスボタンを離してからの時間",9)));
+            return p;
         }
         private void SyncColors(int index)
         {
@@ -219,6 +228,7 @@ namespace ScreenInk
                     draft.Folder=Path.GetFullPath(draft.Folder);
                 }
                 if (string.IsNullOrWhiteSpace(draft.Folder)) draft.Folder=Settings.Defaults().Folder;
+                draft.LaserTrailMilliseconds=(int)(laserSeconds.Value*1000m);
                 string problem=apply(draft);
                 if (problem!=null) { Info(problem); return; }
                 Close();

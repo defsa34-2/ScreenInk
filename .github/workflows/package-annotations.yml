@@ -41,7 +41,25 @@ jobs:
           try {
             $serializer.Serialize($stream, $settings)
             $stream.Position = 0
+            $legacyXml = [Xml.XmlDocument]::new()
+            $legacyXml.Load($stream)
+            $legacyElement = $legacyXml.DocumentElement.SelectSingleNode('LaserTrailMilliseconds')
+            [void]$legacyXml.DocumentElement.RemoveChild($legacyElement)
+            $reader = [Xml.XmlNodeReader]::new($legacyXml)
+            try { $loaded = $serializer.Deserialize($reader) }
+            finally { $reader.Dispose() }
+            if ($loaded.LaserTrailMilliseconds -ne 900) {
+              throw 'Legacy settings should retain the original laser timeout.'
+            }
+            $loaded.LaserTrailMilliseconds = 2300
+            $stream.SetLength(0)
+            $stream.Position = 0
+            $serializer.Serialize($stream, $loaded)
+            $stream.Position = 0
             $loaded = $serializer.Deserialize($stream)
+            if ($loaded.LaserTrailMilliseconds -ne 2300) {
+              throw 'The configured laser timeout did not round-trip.'
+            }
             $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
             $type.GetMethod('Validate', $flags).Invoke($loaded, $null)
             if ($loaded.Shortcuts.Count -ne 11 -or $loaded.Shortcuts[0].Key.ToString() -ne 'F9' -or
