@@ -5,6 +5,7 @@ on:
     paths:
       - 'source/**'
       - 'package-windows.ps1'
+      - 'tests/ocr-sample.png'
       - '.github/workflows/package-windows.yml'
   workflow_dispatch:
 
@@ -42,20 +43,25 @@ jobs:
           Add-Type -AssemblyName System.Drawing, System.Windows.Forms
           $assembly = [Reflection.Assembly]::LoadFrom((Join-Path $folder 'ScreenInk.exe'))
           $read = $assembly.GetType('ScreenInk.Ocr', $true).GetMethod('ReadAsync', 'NonPublic,Static')
-          $image = [Drawing.Bitmap]::new(900, 150)
-          $graphics = [Drawing.Graphics]::FromImage($image)
-          $font = [Drawing.Font]::new('Arial', 36)
+          $image = [Drawing.Bitmap]::new((Join-Path $env:GITHUB_WORKSPACE 'tests/ocr-sample.png'))
           try {
-            $graphics.Clear([Drawing.Color]::White)
-            $graphics.DrawString('ScreenInk OCR 12345', $font, [Drawing.Brushes]::Black, 20, 24)
             $request = $read.Invoke($null, @($image, [Threading.CancellationToken]::None))
             $result = $request.GetAwaiter().GetResult()
-            if ($result -notmatch 'ScreenInk OCR 12345') { throw "Unexpected OCR output: $result" }
+            $jp = -join ([char[]](0x65E5,0x672C,0x8A9E,0x306E,0x6587,0x5B57,0x8A8D,0x8B58))
+            if (!$result.Contains($jp) -or !$result.Contains('OCR SAMPLE 12345')) {
+              throw "Unexpected OCR output: $result"
+            }
           }
-          finally {
-            $font.Dispose()
-            $graphics.Dispose()
-            $image.Dispose()
+          finally { $image.Dispose() }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe') | Select-Object -First 1
+          if (!$dumpbin) { throw 'dumpbin was not found.' }
+          $imports = & $dumpbin.FullName /dependents (Join-Path $ocr 'tesseract.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect Tesseract dependencies.' }
+          $imports | Write-Host
+          if (($imports -join "`n") -match '(?im)^\s*(VCRUNTIME|MSVCP|MSVCR|VCOMP|libomp)[\w.-]*\.dll\s*$') {
+            throw 'Tesseract imports a separately installed Visual C++ runtime.'
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
