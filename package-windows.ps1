@@ -40,7 +40,7 @@ try {
     $portfile = $portfile.Replace('-DCMAKE_REQUIRE_FIND_PACKAGE_CURL=ON', "-DDISABLE_CURL=ON`n        -DWIN32_MT_BUILD=ON")
     $portfile = $portfile.Replace('find_dependency(CURL)', '').Replace('find_dependency(LibArchive)', '')
     Set-Content -LiteralPath $portfilePath -Value $portfile -Encoding Ascii
-    Add-Content -LiteralPath (Join-Path $vcpkg "triplets/community/$triplet.cmake") -Value 'set(VCPKG_BUILD_TYPE release)' -Encoding Ascii
+    Add-Content -LiteralPath (Join-Path $vcpkg "triplets/community/$triplet.cmake") -Value "`nset(VCPKG_BUILD_TYPE release)" -Encoding Ascii
 
     & (Join-Path $vcpkg 'vcpkg.exe') install "tesseract:$triplet" --classic
     Assert-ExitCode 'Tesseract build'
