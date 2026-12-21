@@ -70,20 +70,26 @@ namespace ScreenInk
         internal static readonly string[] CaptureLabels = { "範囲", "ウィンドウ", "全画面" };
         public static Settings Defaults()
         {
-            Keys[] keys = { Keys.D, Keys.C, Keys.T, Keys.R, Keys.O, Keys.Z, Keys.X, Keys.G };
-            return new Settings {
+            var settings = new Settings {
                 Colors = new[] { "#FF455E", "#FFD23F", "#24CF9A", "#4599FF", "#A97CFF", "#FFFFFF" },
                 Widths = new[] { 3, 6, 12, 24 }, WidthIndex = 1, Opacity = 65, Preview = true,
                 Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "ScreenInk"),
-                Output = OutputMode.Clipboard,
-                ShortcutDefaultsVersion=CurrentShortcutDefaultsVersion,
-                Shortcuts = keys.Select((key,index)=>new Binding((Command)index,key,Keys.Control | Keys.Alt))
-                    .Concat(new[] {
-                        new Binding(Command.FollowWindow,Keys.W,Keys.Control | Keys.Alt),
-                        new Binding(Command.Laser,Keys.L,Keys.Control | Keys.Alt),
-                        new Binding(Command.ToggleInk,Keys.H,Keys.Control | Keys.Alt)
-                    }).ToArray()
+                Output = OutputMode.Clipboard
             };
+            settings.ResetShortcuts();
+            return settings;
+        }
+        internal void ResetShortcuts()
+        {
+            const Keys modifiers=Keys.Control | Keys.Shift;
+            Keys[] keys={ Keys.D, Keys.C, Keys.T, Keys.R, Keys.O, Keys.Z, Keys.X, Keys.G };
+            Shortcuts=keys.Select((key,index)=>new Binding((Command)index,key,modifiers))
+                .Concat(new[] {
+                    new Binding(Command.FollowWindow,Keys.W,modifiers),
+                    new Binding(Command.Laser,Keys.L,modifiers),
+                    new Binding(Command.ToggleInk,Keys.H,modifiers)
+                }).ToArray();
+            ShortcutDefaultsVersion=CurrentShortcutDefaultsVersion;
         }
         public Settings Copy()
         {

@@ -190,6 +190,11 @@ namespace ScreenInk
             {
                 if (list.SelectedIndices.Count==0) return;
                 int i=list.SelectedIndices[0]; UpdateKey(i,new Binding(draft.Shortcuts[i].Action,Keys.None,Keys.None));
+            }),Ui.Button("既定のキーに戻す",delegate
+            {
+                draft.ResetShortcuts();
+                for (int i=0;i<draft.Shortcuts.Length;i++)
+                    list.Items[i].SubItems[1].Text=draft.Shortcuts[i].ToString();
             })));
             list.Items[0].Selected=true; return p;
         }
