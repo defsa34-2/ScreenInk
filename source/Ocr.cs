@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Text;
@@ -23,7 +24,7 @@ namespace ScreenInk
 
             using (var png=new MemoryStream())
             {
-                image.Save(png,ImageFormat.Png);
+                WriteOcrImage(image,png);
                 cancellation.ThrowIfCancellationRequested();
                 png.Position=0;
                 var start=new ProcessStartInfo
@@ -75,6 +76,34 @@ namespace ScreenInk
                         catch (OperationCanceledException) { }
                     }
                 }
+            }
+        }
+
+        private static void WriteOcrImage(Bitmap image,Stream destination)
+        {
+            // Enlarge small captures for OCR while bounding the temporary bitmap size.
+            const long maxEnlargedPixels=12000000;
+            const int maxEnlargedSide=8192;
+            if ((long)image.Width*image.Height*4>maxEnlargedPixels ||
+                image.Width>maxEnlargedSide/2 || image.Height>maxEnlargedSide/2)
+            {
+                image.Save(destination,ImageFormat.Png);
+                return;
+            }
+
+            using (var enlarged=new Bitmap(image.Width*2,image.Height*2,PixelFormat.Format24bppRgb))
+            {
+                using (var graphics=Graphics.FromImage(enlarged))
+                using (var attributes=new ImageAttributes())
+                {
+                    graphics.Clear(Color.White);
+                    graphics.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                    graphics.PixelOffsetMode=PixelOffsetMode.Half;
+                    attributes.SetWrapMode(WrapMode.TileFlipXY);
+                    graphics.DrawImage(image,new Rectangle(0,0,enlarged.Width,enlarged.Height),
+                        0,0,image.Width,image.Height,GraphicsUnit.Pixel,attributes);
+                }
+                enlarged.Save(destination,ImageFormat.Png);
             }
         }
 
