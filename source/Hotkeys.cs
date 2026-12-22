@@ -9,8 +9,8 @@ namespace ScreenInk
 {
     internal sealed class Hotkeys : NativeWindow, IDisposable
     {
-        private const int Base=100, EscapeId=200, ShowMenuMessage=0x8001;
-        private const int RightDown=0x204, RightUp=0x205;
+        private const int Base=100, EscapeId=200, ShowMenuMessage=0x8001, OutsideClickMessage=0x8002;
+        private const int LeftDown=0x201, RightDown=0x204, RightUp=0x205, MiddleDown=0x207, ExtraDown=0x20B;
         private delegate IntPtr MouseHook(int code,IntPtr message,IntPtr data);
         [DllImport("user32.dll",SetLastError=true)]
         private static extern IntPtr SetWindowsHookEx(int kind,MouseHook callback,IntPtr module,uint thread);
@@ -31,7 +31,8 @@ namespace ScreenInk
         private readonly HashSet<int> active = new HashSet<int>();
         internal event Action<Command> Pressed;
         internal event Action EscapePressed, DisplayChanged;
-        internal event Action<Point> MenuRequested;
+        internal event Action<Point> MenuRequested, MousePressed;
+        internal bool MenuVisible { get; set; }
         internal Hotkeys()
         {
             CreateHandle(new CreateParams { Caption="ScreenInk Shortcuts", ExStyle=0x80 });
@@ -44,23 +45,28 @@ namespace ScreenInk
         }
         private IntPtr HandleMouse(int code,IntPtr message,IntPtr data)
         {
+            if (code<0) return CallNextHookEx(IntPtr.Zero,code,message,data);
+
             int button=message.ToInt32();
-            if (code>=0 && (button==RightDown || button==RightUp))
+            if (button==RightDown || button==RightUp)
             {
                 bool menuModifiers=button==RightDown && IsDown(Keys.ControlKey) && IsDown(Keys.Menu) &&
                     !IsDown(Keys.ShiftKey) && !IsDown(Keys.LWin) && !IsDown(Keys.RWin);
                 if (RouteMenuMouseButton(button,menuModifiers,out bool openMenu))
                 {
-                    if (openMenu)
-                    {
-                        // MSLLHOOKSTRUCT begins with a screen-coordinate POINT.
-                        int x=Marshal.ReadInt32(data,0), y=Marshal.ReadInt32(data,4);
-                        PostMessage(Handle,ShowMenuMessage,new IntPtr(x),new IntPtr(y));
-                    }
+                    if (openMenu) PostMousePoint(ShowMenuMessage,data);
                     return new IntPtr(1);
                 }
             }
+            if (MenuVisible && (button==LeftDown || button==RightDown || button==MiddleDown || button==ExtraDown))
+                PostMousePoint(OutsideClickMessage,data);
             return CallNextHookEx(IntPtr.Zero,code,message,data);
+        }
+        private void PostMousePoint(int message,IntPtr data)
+        {
+            // MSLLHOOKSTRUCT begins with a screen-coordinate POINT.
+            int x=Marshal.ReadInt32(data,0), y=Marshal.ReadInt32(data,4);
+            PostMessage(Handle,message,new IntPtr(x),new IntPtr(y));
         }
         private static bool IsDown(Keys key) { return GetAsyncKeyState((int)key)<0; }
 
@@ -70,11 +76,11 @@ namespace ScreenInk
             if (button==RightDown)
             {
                 menuClickHeld=menuModifiers;
+                openMenu=menuClickHeld;
                 return menuClickHeld;
             }
             if (button!=RightUp || !menuClickHeld) return false;
             menuClickHeld=false;
-            openMenu=true;
             return true;
         }
 
@@ -112,9 +118,11 @@ namespace ScreenInk
         }
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg==ShowMenuMessage)
+            if (m.Msg==ShowMenuMessage || m.Msg==OutsideClickMessage)
             {
-                MenuRequested?.Invoke(new Point(m.WParam.ToInt32(),m.LParam.ToInt32()));
+                var point=new Point(m.WParam.ToInt32(),m.LParam.ToInt32());
+                if (m.Msg==ShowMenuMessage) MenuRequested?.Invoke(point);
+                else MousePressed?.Invoke(point);
                 return;
             }
             if (m.Msg==0x312)

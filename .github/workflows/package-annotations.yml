@@ -155,8 +155,8 @@ jobs:
             $cases = @(
               @{ Button = 0x204; Modifiers = $false; Consume = $false; Open = $false },
               @{ Button = 0x205; Modifiers = $true;  Consume = $false; Open = $false },
-              @{ Button = 0x204; Modifiers = $true;  Consume = $true;  Open = $false },
-              @{ Button = 0x205; Modifiers = $false; Consume = $true;  Open = $true  },
+              @{ Button = 0x204; Modifiers = $true;  Consume = $true;  Open = $true  },
+              @{ Button = 0x205; Modifiers = $false; Consume = $true;  Open = $false },
               @{ Button = 0x204; Modifiers = $false; Consume = $false; Open = $false },
               @{ Button = 0x205; Modifiers = $false; Consume = $false; Open = $false }
             )
@@ -169,6 +169,37 @@ jobs:
             }
           }
           finally { $hotkeys.Dispose() }
+      - name: Check pointer menu dismissal
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path 'source/bin/Release/ScreenInk.exe').Path)
+          $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
+          $settings = $assembly.GetType('ScreenInk.Settings', $true).GetMethod('Defaults').Invoke($null, $null)
+          foreach ($binding in $settings.Shortcuts) {
+            $binding.Key = 'None'
+            $binding.Modifiers = 'None'
+          }
+          $storeType = $assembly.GetType('ScreenInk.Store', $true)
+          $store = $storeType.GetConstructors($flags)[0].Invoke(@($env:RUNNER_TEMP))
+          $appType = $assembly.GetType('ScreenInk.TrayApp', $true)
+          $app = $appType.GetConstructors($flags)[0].Invoke(@($store, $settings))
+          try {
+            $popup = $appType.GetField('menu', $flags).GetValue($app)
+            $show = $appType.GetMethod('ShowMenuAtPointer', $flags)
+            $dismiss = $appType.GetMethod('CloseMenuOutsidePointer', $flags)
+            $origin = [Drawing.Point]::new(80, 80)
+            $show.Invoke($app, @($origin))
+            if (!$popup.Visible) { throw 'The pointer menu did not open.' }
+            $dismiss.Invoke($app, @([Drawing.Point]::new(($popup.Left + 5), ($popup.Top + 5))))
+            if (!$popup.Visible) { throw 'Clicking inside closed the menu.' }
+            $dismiss.Invoke($app, @([Drawing.Point]::new(($popup.Right + 20), ($popup.Bottom + 20))))
+            if ($popup.Visible) { throw 'Clicking outside did not close the menu.' }
+            $show.Invoke($app, @($origin))
+            if (!$popup.Visible) { throw 'A single request did not reopen the menu.' }
+          }
+          finally { $app.Dispose() }
       - name: Stage portable package
         shell: powershell
         run: |

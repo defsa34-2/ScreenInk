@@ -112,11 +112,14 @@ namespace ScreenInk
             menu.Items.Add(keyStatus);
             menu.Items.Add("終了",null,delegate { ExitThread(); });
             menu.Opening+=delegate { UpdateMenu(); };
+            menu.Opened+=delegate { hotkeys.MenuVisible=true; };
+            menu.Closed+=delegate { hotkeys.MenuVisible=false; };
             tray=new NotifyIcon { Text="ScreenInk  |  通常モード",Icon=icon,ContextMenuStrip=menu,Visible=true };
             tray.DoubleClick+=delegate { Run(Command.Settings); };
             captureDelay.Tick+=delegate { captureDelay.Stop(); FinishCapture(); };
             hotkeys.Register(settings.Shortcuts);
             hotkeys.MenuRequested+=ShowMenuAtPointer;
+            hotkeys.MousePressed+=CloseMenuOutsidePointer;
             if (!hotkeys.StartMouseMenu()) store.Log("Ctrl + Alt + 右クリックを登録できませんでした");
             if (hotkeys.Failures.Count>0)
                 Balloon("一部のショートカットを登録できませんでした","トレイの「ショートカットの登録状況」で確認できます。");
@@ -185,6 +188,17 @@ namespace ScreenInk
             if (exiting) return;
             if (menu.Visible) menu.Close();
             menu.Show(position);
+        }
+        private void CloseMenuOutsidePointer(Point position)
+        {
+            if (menu.Visible && !ContainsMenuPoint(menu,position))
+                menu.Close(ToolStripDropDownCloseReason.AppClicked);
+        }
+        private static bool ContainsMenuPoint(ToolStripDropDown popup,Point position)
+        {
+            if (!popup.Visible) return false;
+            return popup.Bounds.Contains(position) || popup.Items.OfType<ToolStripMenuItem>()
+                .Any(item=>item.HasDropDownItems && ContainsMenuPoint(item.DropDown,position));
         }
         private void HandleEscape()
         {
