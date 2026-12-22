@@ -285,7 +285,7 @@ jobs:
           $type = $assembly.GetType('ScreenInk.CaptureHistory', $true)
           $add = $type.GetMethod('Add', $flags)
           $snapshot = $type.GetMethod('Snapshot', $flags)
-          $setLimit = $type.GetMethod('SetLimit', $flags)
+          $setLimit = $type.GetMethod('SetLimits', $flags)
           $dir = [IO.Path]::Combine($env:RUNNER_TEMP, ('screenink-history-' + [Guid]::NewGuid().ToString('N')))
           $root = [IO.Path]::Combine($dir, 'CaptureHistory')
           $orphan = [IO.Path]::Combine($root, ('session-' + [Guid]::NewGuid().ToString('N')))
@@ -293,7 +293,7 @@ jobs:
           [IO.File]::WriteAllText([IO.Path]::Combine($orphan, 'session.lock'), '')
           $ctor = $type.GetConstructors($flags)[0]
           $noop = [Action[string]]{ param($message) }
-          $history = $ctor.Invoke([object[]]@($dir, 0, $noop))
+          $history = $ctor.Invoke([object[]]@($dir, 0, 0, $noop))
           $image = [Drawing.Bitmap]::new(32, 24)
           $preview = $null
           try {
@@ -301,12 +301,12 @@ jobs:
               throw 'Startup orphan cleanup or zero retention failed.'
             }
 
-            $setLimit.Invoke($history, @(2))
+            $setLimit.Invoke($history, @(2, 0))
             $first = $add.Invoke($history, @($image, 'first', $false, $false))
             $entryType = $first.GetType()
             $path = $entryType.GetProperty('FilePath', $flags)
             $firstFile = $path.GetValue($first)
-            $other = $ctor.Invoke([object[]]@($dir, 0, $noop))
+            $other = $ctor.Invoke([object[]]@($dir, 0, 0, $noop))
             try {
               if (!(Test-Path -LiteralPath $firstFile)) { throw 'Cleanup removed a live session.' }
             }
@@ -321,6 +321,9 @@ jobs:
 
             $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
             $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), 'current', $dir, $false, $entries, 0))
+            $viewport = $formType.GetField('viewport', $flags).GetValue($preview)
+            $viewportType = $viewport.GetType()
+            $viewportType.GetMethod('SetScale', $flags).Invoke($viewport, @([double]2.0))
             if (!$formType.GetMethod('SelectHistoryEntry', $flags).Invoke($preview, @($second))) {
               throw 'The preview could not load a retained capture.'
             }
@@ -328,6 +331,15 @@ jobs:
             if ($selected.GetPixel(0,0).ToArgb() -ne [Drawing.Color]::Blue.ToArgb()) {
               throw 'The preview did not switch to the previous image.'
             }
+            if ($viewportType.GetProperty('ScaleFactor', $flags).GetValue($viewport) -ne 2.0) {
+              throw 'Manual zoom changed while switching history images.'
+            }
+            $viewportType.GetMethod('FitWidth', $flags).Invoke($viewport, $null)
+            if (!$formType.GetMethod('SelectHistoryEntry', $flags).Invoke($preview, @($third)) -or
+                !$viewportType.GetProperty('FitsWidth', $flags).GetValue($viewport)) {
+              throw 'Fit-to-width changed while switching to a regular capture.'
+            }
+            $selected = $formType.GetField('bitmap', $flags).GetValue($preview)
             $export = [IO.Path]::Combine($dir, 'export.png')
             $output = $assembly.GetType('ScreenInk.CaptureOutput', $true)
             $output.GetMethod('WritePng', ([Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static)).Invoke($null, @($selected, $export))
@@ -335,14 +347,14 @@ jobs:
             $preview.Dispose()
             $preview = $null
 
-            $setLimit.Invoke($history, @(-1))
+            $setLimit.Invoke($history, @(-1, 0))
             foreach ($index in 1..3) { $null = $add.Invoke($history, @($image, 'unlimited', $false, $false)) }
             if ($snapshot.Invoke($history, $null).Count -ne 5) { throw 'Unlimited history discarded entries.' }
-            $setLimit.Invoke($history, @(0))
+            $setLimit.Invoke($history, @(0, 0))
             if ($snapshot.Invoke($history, $null).Count -ne 0 -or (Get-ChildItem $root -Directory)) {
               throw 'Turning history off did not remove the session images.'
             }
-            $setLimit.Invoke($history, @(1))
+            $setLimit.Invoke($history, @(1, 0))
             $null = $add.Invoke($history, @($image, 'shutdown', $false, $false))
           }
           finally {
@@ -351,6 +363,61 @@ jobs:
             $history.Dispose()
           }
           if (Get-ChildItem $root -Directory) { throw 'Shutdown did not clean up the history session.' }
+      - name: Check archived capture generations
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing
+          $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path 'source/bin/Release/ScreenInk.exe').Path)
+          $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
+          $type = $assembly.GetType('ScreenInk.CaptureHistory', $true)
+          $ctor = $type.GetConstructors($flags)[0]
+          $add = $type.GetMethod('Add', $flags)
+          $snapshot = $type.GetMethod('Snapshot', $flags)
+          $dir = [IO.Path]::Combine($env:RUNNER_TEMP, ('screenink-archive-' + [Guid]::NewGuid().ToString('N')))
+          $paths = [Collections.Generic.List[string]]::new()
+          $image = [Drawing.Bitmap]::new(32, 24)
+          $noop = [Action[string]]{ param($message) }
+          try {
+            foreach ($i in 1..4) {
+              $history = $ctor.Invoke([object[]]@($dir, 10, 3, $noop))
+              try {
+                $previous = $snapshot.Invoke($history, $null)
+                if ($previous.Count -ne ($i-1)) { throw 'A prior session was lost before creating a new session.' }
+                $entry = $add.Invoke($history, @($image, 'capture', $true, $false))
+                $path = $entry.GetType().GetProperty('FilePath', $flags)
+                $paths.Add($path.GetValue($entry))
+                if ($i -eq 4 -and ((Test-Path -LiteralPath $paths[0]) -or
+                    $snapshot.Invoke($history, $null).Count -ne 3)) {
+                  throw 'The fourth session did not prune only the oldest.'
+                }
+              }
+              finally { $history.Dispose() }
+              if (!(Test-Path -LiteralPath $paths[$i-1])) { throw 'A retained session was deleted on exit.' }
+              [IO.Directory]::SetCreationTimeUtc([IO.Path]::GetDirectoryName($paths[$i-1]), [DateTime]::UtcNow.AddDays($i-5))
+            }
+
+            $history = $ctor.Invoke([object[]]@($dir, 10, 3, $noop))
+            try {
+              $archived = $snapshot.Invoke($history, $null)
+              if ($archived.Count -ne 3 -or !$archived[0].GetType().GetProperty('Scrolling', $flags).GetValue($archived[0])) {
+                throw 'Retained captures or their scrolling metadata did not survive restart.'
+              }
+              $bitmap = $archived[0].GetType().GetMethod('Load', $flags).Invoke($archived[0], $null)
+              try { if ($bitmap.Width -ne 32) { throw 'An archived capture could not be reopened.' } }
+              finally { $bitmap.Dispose() }
+            }
+            finally { $history.Dispose() }
+
+            $history = $ctor.Invoke([object[]]@($dir, 10, 0, $noop))
+            try {
+              if ($snapshot.Invoke($history, $null).Count -ne 0 -or (Get-ChildItem (Join-Path $dir 'CaptureHistory') -Directory)) {
+                throw 'Zero generations did not remove old sessions at startup.'
+              }
+            }
+            finally { $history.Dispose() }
+          }
+          finally { $image.Dispose() }
       - name: Stage portable package
         shell: powershell
         run: |

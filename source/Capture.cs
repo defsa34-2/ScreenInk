@@ -97,6 +97,7 @@ namespace ScreenInk
         private bool fit;
         private bool fitWidth;
         internal double ScaleFactor { get; private set; } = 1;
+        internal bool FitsWidth { get { return fitWidth; } }
         internal event Action ScaleChanged;
 
         internal PreviewViewport(Bitmap image)
@@ -108,10 +109,14 @@ namespace ScreenInk
             BackColor=Ui.Navy;
         }
 
-        internal void SetImage(Bitmap next,bool scrolling)
+        internal void SetImage(Bitmap next)
         {
+            Point scroll=AutoScrollPosition;
             image=next;
-            if (scrolling) FitWidth(); else Fit();
+            if (fit) UpdateFit();
+            else AutoScrollMinSize=ScaledSize();
+            AutoScrollPosition=new Point(-scroll.X,-scroll.Y);
+            RefreshScale();
         }
 
         internal void Fit()
@@ -259,7 +264,7 @@ namespace ScreenInk
             if (history!=null && history.Length!=0)
             {
                 var body=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty };
-                body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,194));
+                body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,214));
                 body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
                 body.Controls.Add(BuildHistoryList(history),0,0);
                 body.Controls.Add(viewport,1,0);
@@ -286,12 +291,12 @@ namespace ScreenInk
                 HideSelection=false, Dock=DockStyle.Fill, Margin=Padding.Empty,
                 AccessibleName="キャプチャ履歴"
             };
-            list.Columns.Add("撮影時刻",86);
+            list.Columns.Add("撮影日時",100);
             list.Columns.Add("画像サイズ",78);
             list.RetrieveVirtualItem+=(sender,e)=>
             {
                 var entry=history[e.ItemIndex];
-                e.Item=new ListViewItem(new[] { entry.CapturedAt.ToString("HH:mm:ss"),entry.Size.Width+" × "+entry.Size.Height });
+                e.Item=new ListViewItem(new[] { entry.CapturedAt.ToString("MM/dd HH:mm:ss"),entry.Size.Width+" × "+entry.Size.Height });
             };
             list.VirtualListSize=history.Length;
             bool changingSelection=false;
@@ -330,10 +335,10 @@ namespace ScreenInk
 
             var previous=bitmap;
             bitmap=next;
-            viewport.SetImage(bitmap,entry.Scrolling);
+            viewport.SetImage(bitmap);
             previous.Dispose();
             dimensions.Text=entry.Size.Width+" × "+entry.Size.Height+" px";
-            fitWidthButton.Visible=entry.Scrolling;
+            fitWidthButton.Visible=entry.Scrolling || viewport.FitsWidth;
             status.Text=entry.CapturedAt.ToString("yyyy/MM/dd HH:mm:ss")+"  /  "+entry.Result;
             Text=entry.Partial ? "ScreenInk  |  途中までのスクロール撮影" : "ScreenInk  |  プレビュー";
             return true;

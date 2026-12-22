@@ -60,6 +60,7 @@ namespace ScreenInk
         public CaptureMode CaptureMode;
         public int ScrollTolerance = 15;
         public int CaptureHistoryLimit=10;
+        public int CaptureHistoryGenerations;
         internal const int MinLaserTrailMilliseconds=100, MaxLaserTrailMilliseconds=10000;
         public int LaserTrailMilliseconds=900;
         public Binding[] Shortcuts;
@@ -113,6 +114,7 @@ namespace ScreenInk
             Opacity = Math.Max(5, Math.Min(95, Opacity));
             ScrollTolerance = Math.Max(0, Math.Min(40, ScrollTolerance));
             CaptureHistoryLimit=Math.Max(-1,CaptureHistoryLimit);
+            CaptureHistoryGenerations=Math.Max(0,CaptureHistoryGenerations);
             LaserTrailMilliseconds=Math.Max(MinLaserTrailMilliseconds,Math.Min(MaxLaserTrailMilliseconds,LaserTrailMilliseconds));
             if (string.IsNullOrWhiteSpace(Folder)) Folder = defaults.Folder;
             var supplied = (Shortcuts ?? new Binding[0]).Where(b => b != null && Binding.Valid(b.Key, b.Modifiers)).ToList();

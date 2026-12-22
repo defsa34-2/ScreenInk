@@ -86,7 +86,7 @@ namespace ScreenInk
         internal TrayApp(Store store,Settings settings)
         {
             this.store=store; this.settings=settings;
-            history=new CaptureHistory(store.DirectoryPath,settings.CaptureHistoryLimit,store.Log);
+            history=new CaptureHistory(store.DirectoryPath,settings.CaptureHistoryLimit,settings.CaptureHistoryGenerations,store.Log);
             overlay=new Overlay(settings);
             overlay.Selected+=RegionSelected; overlay.Cancelled+=CancelTool;
             overlay.ScrollTargetSelected+=StartScrollCapture;
@@ -532,7 +532,7 @@ namespace ScreenInk
             try { store.Save(candidate); }
             catch { if (changed.Length>0) hotkeys.Register(settings.Shortcuts); throw; }
             settings=candidate; overlay.Settings=settings; overlay.UpdatePen();
-            history.SetLimit(settings.CaptureHistoryLimit);
+            history.SetLimits(settings.CaptureHistoryLimit,settings.CaptureHistoryGenerations);
             hotkeys.MouseDiagnosticsEnabled=store.Logging;
             store.Log("設定保存");
             TraceMenu("診断有効 マウス監視="+hotkeys.MouseMenuRegistered);

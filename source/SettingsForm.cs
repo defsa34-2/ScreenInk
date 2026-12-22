@@ -188,6 +188,10 @@ namespace ScreenInk
             generations.ValueChanged+=updateHistory;
             unlimited.CheckedChanged+=updateHistory;
             Add(p,Ui.Row(generations,Ui.Text("件（0で履歴なし）"),unlimited));
+            Add(p,Label("テンポラリ画像保持世代"));
+            var sessions=new NumericUpDown { Minimum=0,Maximum=int.MaxValue,Value=draft.CaptureHistoryGenerations,Width=100 };
+            sessions.ValueChanged+=delegate { draft.CaptureHistoryGenerations=(int)sessions.Value; };
+            Add(p,Ui.Row(sessions,Ui.Text("世代（0で終了時に削除。現行セッションを含む）",9)));
             Add(p,Label("スクロール撮影の照合誤差（%）"));
             var tolerance=new NumericUpDown { Minimum=0, Maximum=40, Value=draft.ScrollTolerance, Width=70 };
             tolerance.ValueChanged+=delegate { draft.ScrollTolerance=(int)tolerance.Value; };
