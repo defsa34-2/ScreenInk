@@ -56,7 +56,12 @@ namespace ScreenInk
         private readonly Icon icon=Ui.AppIcon();
         private readonly Icon scrollingIcon=Ui.ScrollIcon();
         private readonly Icon windowInkIcon=Ui.WindowInkIcon();
+        private const int ColorsPerGroup=12;
         private readonly ToolStripMenuItem inkScope=new ToolStripMenuItem();
+        private readonly ToolStripMenuItem penMenu=new ToolStripMenuItem("ペン");
+        private readonly ToolStripMenuItem colorMenu=new ToolStripMenuItem("ペン色");
+        private readonly List<ToolStripMenuItem> colorChoices=new List<ToolStripMenuItem>();
+        private string[] displayedColors=Array.Empty<string>();
         private readonly ToolStripMenuItem desktopInkItem=new ToolStripMenuItem("画面全体");
         private readonly ToolStripMenuItem windowInkItem=new ToolStripMenuItem("アクティブウィンドウ");
         private readonly Dictionary<Command,ToolStripMenuItem> commands=new Dictionary<Command,ToolStripMenuItem>();
@@ -93,9 +98,12 @@ namespace ScreenInk
             inkScope.DropDownItems.Add(desktopInkItem);
             inkScope.DropDownItems.Add(windowInkItem);
             menu.Items.Add(inkScope);
-            var pen=new ToolStripMenuItem("ペン");
-            Add(Command.Color,pen.DropDownItems); Add(Command.Width,pen.DropDownItems);
-            menu.Items.Add(pen);
+            Add(Command.Color,colorMenu.DropDownItems);
+            colorMenu.DropDownItems.Add(new ToolStripSeparator());
+            ((ToolStripDropDownMenu)colorMenu.DropDown).ShowCheckMargin=true;
+            penMenu.DropDownItems.Add(colorMenu);
+            Add(Command.Width,penMenu.DropDownItems);
+            menu.Items.Add(penMenu);
             menu.Items.Add(new ToolStripSeparator());
             Add(Command.ToggleInk); Add(Command.Undo); Add(Command.Clear);
             menu.Items.Add(new ToolStripSeparator());
@@ -193,9 +201,69 @@ namespace ScreenInk
             for (int index=0;index<captureModes.DropDownItems.Count;index++)
                 ((ToolStripMenuItem)captureModes.DropDownItems[index]).Checked=index==(int)settings.CaptureMode;
             keyStatus.Visible=hotkeys.Failures.Count>0;
-            commands[Command.Color].Text="次のペン色   "+settings.Colors[settings.ColorIndex];
+            penMenu.Enabled=!busy && editor==null;
+            UpdatePenPalette();
             commands[Command.Width].Text="次の線幅   "+settings.Width+" px";
         }
+        private void UpdatePenPalette()
+        {
+            if (!displayedColors.SequenceEqual(settings.Colors))
+            {
+                ClearPenPalette();
+                displayedColors=(string[])settings.Colors.Clone();
+                for (int start=0;start<displayedColors.Length;start+=ColorsPerGroup)
+                {
+                    int end=Math.Min(start+ColorsPerGroup,displayedColors.Length);
+                    ToolStripItemCollection items=colorMenu.DropDownItems;
+                    if (displayedColors.Length>ColorsPerGroup)
+                    {
+                        var group=new ToolStripMenuItem("色 "+(start+1)+"〜"+end);
+                        items.Add(group);
+                        items=group.DropDownItems;
+                        ((ToolStripDropDownMenu)group.DropDown).ShowCheckMargin=true;
+                    }
+
+                    for (int index=start;index<end;index++)
+                    {
+                        int selected=index;
+                        var item=new ToolStripMenuItem(displayedColors[index])
+                        {
+                            Image=Ui.ColorSwatch(ColorTranslator.FromHtml(displayedColors[index]))
+                        };
+                        item.Click+=delegate { Run(Command.Color,penColorIndex:selected); };
+                        items.Add(item);
+                        colorChoices.Add(item);
+                    }
+                }
+            }
+
+            int current=settings.ColorIndex;
+            for (int index=0;index<colorChoices.Count;index++)
+                colorChoices[index].Checked=index==current;
+            penMenu.Image=colorMenu.Image=colorChoices[current].Image;
+            colorMenu.Text="ペン色（現在 "+displayedColors[current]+"）";
+        }
+
+        private void ClearPenPalette()
+        {
+            penMenu.Image=null;
+            colorMenu.Image=null;
+            foreach (var item in colorChoices)
+            {
+                var swatch=item.Image;
+                item.Image=null;
+                swatch?.Dispose();
+            }
+            colorChoices.Clear();
+            var items=colorMenu.DropDownItems;
+            while (items.Count>2)
+            {
+                var item=items[items.Count-1];
+                items.RemoveAt(items.Count-1);
+                item.Dispose();
+            }
+        }
+
         private void Balloon(string title,string message)
         { tray.ShowBalloonTip(1800,title,message,ToolTipIcon.Info); }
         private void RestoreMode()
@@ -287,7 +355,7 @@ namespace ScreenInk
             if (overlay.Mode==ToolMode.Laser) { laser=false; drawing=false; }
             RestoreMode();
         }
-        internal void Run(Command cmd,bool? followWindow=null)
+        internal void Run(Command cmd,bool? followWindow=null,int? penColorIndex=null)
         {
             if (exiting) return;
             if (scrollCapture!=null && cmd==Command.ScrollCapture)
@@ -320,7 +388,7 @@ namespace ScreenInk
                 case Command.ToggleInk: overlay.InkVisible=!overlay.InkVisible; RestoreMode(); break;
                 case Command.Undo: overlay.EditInk(false); RestoreMode(); break;
                 case Command.Clear: overlay.EditInk(true); RestoreMode(); break;
-                case Command.Color: case Command.Width: CyclePen(cmd); break;
+                case Command.Color: case Command.Width: CyclePen(cmd,penColorIndex); break;
                 case Command.Capture: BeginCapture(); break;
                 case Command.ScrollCapture:
                     selectingScroll=true;
@@ -421,10 +489,11 @@ namespace ScreenInk
                 Balloon("キャプチャモードを保存できませんでした",ex.Message);
             }
         }
-        private void CyclePen(Command cmd)
+        private void CyclePen(Command cmd,int? penColorIndex)
         {
+            if (penColorIndex==settings.ColorIndex) return;
             var next=settings.Copy();
-            if (cmd==Command.Color) next.ColorIndex=(next.ColorIndex+1)%next.Colors.Length;
+            if (cmd==Command.Color) next.ColorIndex=penColorIndex ?? (next.ColorIndex+1)%next.Colors.Length;
             else next.WidthIndex=(next.WidthIndex+1)%next.Widths.Length;
             try { store.Save(next); settings=next; overlay.Settings=next; overlay.UpdatePen(); }
             catch (Exception ex) { store.Log("ペン設定エラー "+ex); Balloon("ペン設定を更新できませんでした",ex.Message); }
@@ -517,7 +586,7 @@ namespace ScreenInk
             {
                 disposed=true;
                 Application.ThreadException-=ThreadError; store.Log("終了"); exiting=true; CancelScroll();
-                tray.Visible=false; tray.Dispose(); menu.Dispose(); icon.Dispose(); scrollingIcon.Dispose(); windowInkIcon.Dispose(); captureDelay.Dispose();
+                tray.Visible=false; tray.Dispose(); ClearPenPalette(); menu.Dispose(); icon.Dispose(); scrollingIcon.Dispose(); windowInkIcon.Dispose(); captureDelay.Dispose();
                 editor?.Dispose(); preview?.Dispose(); hotkeys.Dispose(); overlay.Dispose();
             }
             base.Dispose(disposing);

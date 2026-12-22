@@ -29,6 +29,18 @@ namespace ScreenInk
         }
         internal static Icon AppIcon() { return Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone(); }
 
+        internal static Bitmap ColorSwatch(Color color)
+        {
+            var swatch=new Bitmap(16,16);
+            using (var graphics=Graphics.FromImage(swatch))
+            using (var brush=new SolidBrush(color))
+            {
+                graphics.FillRectangle(brush,1,1,14,14);
+                graphics.DrawRectangle(Pens.DimGray,1,1,13,13);
+            }
+            return swatch;
+        }
+
         internal static Icon WindowInkIcon()
         {
             using (var image=new Bitmap(32,32))

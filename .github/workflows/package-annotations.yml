@@ -245,6 +245,32 @@ jobs:
             $trayClick.Invoke($app, @($null, $args))
             if (!$popup.Visible) { throw 'The tray left-click did not open the shared menu.' }
             $popup.Close()
+            $currentSettings = $appType.GetField('settings', $flags)
+            $palette = $currentSettings.GetValue($app)
+            $palette.Colors = [string[]]@('#FF455E', '#FFD23F', '#24CF9A', '#4599FF', '#FFFFFF')
+            $palette.ColorIndex = 0
+            $appType.GetMethod('UpdateMenu', $flags).Invoke($app, $null)
+            $colorMenu = $appType.GetField('colorMenu', $flags).GetValue($app)
+            $choicesField = $appType.GetField('colorChoices', $flags)
+            $choices = $choicesField.GetValue($app)
+            if ($colorMenu.DropDownItems.Count -ne 7 -or $choices.Count -ne 5 -or !$choices[0].Checked -or !$colorMenu.Image) {
+              throw 'Five configured colors should be direct choices with the current swatch marked.'
+            }
+            $choices[4].PerformClick()
+            $appType.GetMethod('UpdateMenu', $flags).Invoke($app, $null)
+            $palette = $currentSettings.GetValue($app)
+            if ($palette.ColorIndex -ne 4 -or !$choices[4].Checked -or $choices[0].Checked) {
+              throw 'Selecting a color did not update the active palette entry.'
+            }
+            $palette.Colors = [string[]]@(1..13 | ForEach-Object { '#{0:X6}' -f ($_ * 1024) })
+            $palette.ColorIndex = 12
+            $appType.GetMethod('UpdateMenu', $flags).Invoke($app, $null)
+            $choices = $choicesField.GetValue($app)
+            if ($choices.Count -ne 13 -or !$choices[12].Checked -or
+                $colorMenu.DropDownItems[2].DropDownItems.Count -ne 12 -or
+                $colorMenu.DropDownItems[3].DropDownItems.Count -ne 1) {
+              throw 'Large palettes must expose every color in groups.'
+            }
             $hotkeyType = $hotkeys.GetType()
             $traceMessage = [Windows.Forms.Message]::Create($hotkeys.Handle, 0x8003, [IntPtr]0x204, [IntPtr]0x33)
             $hotkeyType.GetMethod('WndProc', $flags).Invoke($hotkeys, [object[]]@($traceMessage))
