@@ -185,6 +185,7 @@ jobs:
           $logs = [IO.Path]::Combine($env:RUNNER_TEMP, ('screenink-menu-' + [Guid]::NewGuid().ToString('N')))
           New-Item -ItemType Directory -Path $logs | Out-Null
           $store = $storeType.GetConstructors($flags)[0].Invoke([object[]]@([string]$logs))
+          $settings.Logging = $true
           $storeType.GetField('Logging', $flags).SetValue($store, $true)
           $appType = $assembly.GetType('ScreenInk.TrayApp', $true)
           $app = $appType.GetConstructors($flags)[0].Invoke(@($store, $settings))
