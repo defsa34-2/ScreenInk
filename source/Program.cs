@@ -48,6 +48,7 @@ namespace ScreenInk
     internal sealed class TrayApp : ApplicationContext
     {
         private readonly Store store;
+        private readonly CaptureHistory history;
         private Settings settings;
         private readonly Hotkeys hotkeys=new Hotkeys();
         private readonly Overlay overlay;
@@ -67,6 +68,7 @@ namespace ScreenInk
         private readonly Dictionary<Command,ToolStripMenuItem> commands=new Dictionary<Command,ToolStripMenuItem>();
         private readonly ToolStripMenuItem keyStatus=new ToolStripMenuItem("ショートカットの登録状況…");
         private readonly ToolStripMenuItem captureModes=new ToolStripMenuItem("キャプチャモード");
+        private readonly ToolStripMenuItem historyMenu=new ToolStripMenuItem("キャプチャ履歴を開く");
         private readonly ToolStripMenuItem finishScroll=new ToolStripMenuItem("ここまで撮影");
         private readonly ToolStripMenuItem cancelScroll=new ToolStripMenuItem("スクロール撮影を取り消す");
         private readonly System.Windows.Forms.Timer captureDelay=new System.Windows.Forms.Timer { Interval=110 };
@@ -84,6 +86,7 @@ namespace ScreenInk
         internal TrayApp(Store store,Settings settings)
         {
             this.store=store; this.settings=settings;
+            history=new CaptureHistory(store.DirectoryPath,settings.CaptureHistoryLimit,store.Log);
             overlay=new Overlay(settings);
             overlay.Selected+=RegionSelected; overlay.Cancelled+=CancelTool;
             overlay.ScrollTargetSelected+=StartScrollCapture;
@@ -114,6 +117,8 @@ namespace ScreenInk
             }
             menu.Items.Add(captureModes);
             Add(Command.ScrollCapture);
+            historyMenu.Click+=delegate { OpenHistory(); };
+            menu.Items.Add(historyMenu);
             finishScroll.Click+=delegate { FinishScrollHere(); };
             cancelScroll.Click+=delegate { CancelTool(); };
             menu.Items.Add(finishScroll);
@@ -199,6 +204,7 @@ namespace ScreenInk
             cancelScroll.Visible=scrollCapture!=null || selectingScroll;
             commands[Command.Capture].Text="キャプチャ（"+Settings.CaptureLabels[(int)settings.CaptureMode]+"）";
             captureModes.Enabled=editor==null && !busy;
+            historyMenu.Enabled=editor==null && !busy && history.Count>0;
             for (int index=0;index<captureModes.DropDownItems.Count;index++)
                 ((ToolStripMenuItem)captureModes.DropDownItems[index]).Checked=index==(int)settings.CaptureMode;
             keyStatus.Visible=hotkeys.Failures.Count>0;
@@ -526,6 +532,7 @@ namespace ScreenInk
             try { store.Save(candidate); }
             catch { if (changed.Length>0) hotkeys.Register(settings.Shortcuts); throw; }
             settings=candidate; overlay.Settings=settings; overlay.UpdatePen();
+            history.SetLimit(settings.CaptureHistoryLimit);
             hotkeys.MouseDiagnosticsEnabled=store.Logging;
             store.Log("設定保存");
             TraceMenu("診断有効 マウス監視="+hotkeys.MouseMenuRegistered);
@@ -561,13 +568,19 @@ namespace ScreenInk
                     store.Log("ウィンドウ描画を取得できないため表示範囲を使用");
                 }
                 store.Log("キャプチャ "+image.Width+"x"+image.Height+" "+settings.Output+" 失敗件数="+errors.Count);
+                CaptureHistoryEntry recorded=null;
+                try { recorded=history.Add(image,result,scrolling,reason!=null); }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                    ex is System.Runtime.InteropServices.ExternalException)
+                {
+                    store.Log("キャプチャ履歴の保存に失敗 "+ex);
+                    Balloon("キャプチャ履歴を保存できませんでした",ex.Message);
+                }
                 if (settings.Preview || errors.Count>0 || reason!=null)
                 {
-                    hotkeys.SetEscape(false);
-                    preview=new PreviewForm(image,result,settings.Folder,scrolling); image=null;
-                    if (reason!=null) preview.Text="ScreenInk  |  途中までのスクロール撮影";
-                    preview.FormClosed+=delegate { preview=null; RestoreMode(); };
-                    preview.Show(); preview.Activate();
+                    preview=new PreviewForm(image,result,settings.Folder,scrolling,history.Snapshot(),recorded==null ? -1 : 0);
+                    image=null;
+                    ShowPreview(reason!=null);
                 }
                 if (errors.Count>0)
                 {
@@ -577,6 +590,39 @@ namespace ScreenInk
             }
             finally { image?.Dispose(); }
         }
+        private void OpenHistory()
+        {
+            if (exiting || busy || editor!=null || history.Count==0) return;
+            if (preview!=null) { preview.Activate(); return; }
+
+            var entries=history.Snapshot();
+            var latest=entries[0];
+            Bitmap image=null;
+            try
+            {
+                image=latest.Load();
+                preview=new PreviewForm(image,latest.Result,settings.Folder,latest.Scrolling,entries,0);
+                image=null;
+                overlay.HideLayer();
+                ShowPreview(latest.Partial);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is ArgumentException || ex is System.Runtime.InteropServices.ExternalException || ex is OutOfMemoryException)
+            {
+                store.Log("キャプチャ履歴を開けませんでした "+ex);
+                MessageBox.Show(ex.Message,"ScreenInk",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            }
+            finally { image?.Dispose(); }
+        }
+
+        private void ShowPreview(bool partial)
+        {
+            hotkeys.SetEscape(false);
+            if (partial) preview.Text="ScreenInk  |  途中までのスクロール撮影";
+            preview.FormClosed+=delegate { preview=null; RestoreMode(); };
+            preview.Show(); preview.Activate();
+        }
+
         protected override void ExitThreadCore()
         {
             exiting=true; captureDelay.Stop(); CancelScroll(); editor?.Close(); preview?.Close(); base.ExitThreadCore();
@@ -588,7 +634,7 @@ namespace ScreenInk
                 disposed=true;
                 Application.ThreadException-=ThreadError; store.Log("終了"); exiting=true; CancelScroll();
                 tray.Visible=false; tray.Dispose(); ClearPenPalette(); menu.Dispose(); icon.Dispose(); scrollingIcon.Dispose(); windowInkIcon.Dispose(); captureDelay.Dispose();
-                editor?.Dispose(); preview?.Dispose(); hotkeys.Dispose(); overlay.Dispose();
+                editor?.Dispose(); preview?.Dispose(); history.Dispose(); hotkeys.Dispose(); overlay.Dispose();
             }
             base.Dispose(disposing);
         }

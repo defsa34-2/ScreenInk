@@ -93,7 +93,7 @@ namespace ScreenInk
 
     internal sealed class PreviewViewport : Panel
     {
-        private readonly Bitmap image;
+        private Bitmap image;
         private bool fit;
         private bool fitWidth;
         internal double ScaleFactor { get; private set; } = 1;
@@ -106,6 +106,12 @@ namespace ScreenInk
             DoubleBuffered=true;
             ResizeRedraw=true;
             BackColor=Ui.Navy;
+        }
+
+        internal void SetImage(Bitmap next,bool scrolling)
+        {
+            image=next;
+            if (scrolling) FitWidth(); else Fit();
         }
 
         internal void Fit()
@@ -216,15 +222,19 @@ namespace ScreenInk
 
     internal sealed class PreviewForm : Form
     {
-        private readonly Bitmap bitmap;
+        private Bitmap bitmap;
         private readonly PreviewViewport viewport;
+        private readonly Label dimensions=Ui.Text("",10);
+        private readonly Button fitWidthButton;
+        private int historyIndex;
         private readonly Label zoomText=Ui.Text("",10,true);
         private static readonly double[] ZoomLevels={.01,.02,.05,.1,.125,.25,.33,.5,.67,.75,1,1.25,1.5,2,3,4,6,8,12,16,24,32};
         private readonly Label status;
         private readonly string folder;
-        internal PreviewForm(Bitmap bmp,string result,string folder,bool scrolling=false)
+        internal PreviewForm(Bitmap bmp,string result,string folder,bool scrolling=false,
+            CaptureHistoryEntry[] history=null,int selectedIndex=-1)
         {
-            bitmap=bmp; this.folder=folder;
+            bitmap=bmp; this.folder=folder; historyIndex=selectedIndex;
             Text="ScreenInk  |  プレビュー"; Icon=Ui.AppIcon(); Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi;
             StartPosition=FormStartPosition.CenterScreen; ClientSize=new Size(800,540); MinimumSize=new Size(500,360);
             var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Margin=Padding.Empty,BackColor=Ui.Paper };
@@ -240,12 +250,22 @@ namespace ScreenInk
                 smaller.Enabled=scale>ZoomLevels[0]+0.00001;
                 larger.Enabled=scale<ZoomLevels[ZoomLevels.Length-1]-0.00001;
             };
-            var header=Ui.Row(Ui.Text(bmp.Width+" × "+bmp.Height+" px",10),Ui.Button("100%表示",delegate { viewport.SetScale(1); }),
-                Ui.Button("ウィンドウに合わせる",delegate { viewport.Fit(); }));
-            if (scrolling) header.Controls.Add(Ui.Button("幅に合わせる",delegate { viewport.FitWidth(); }));
-            header.Controls.AddRange(new Control[] { smaller,larger,zoomText });
+            dimensions.Text=bmp.Width+" × "+bmp.Height+" px";
+            fitWidthButton=Ui.Button("幅に合わせる",delegate { viewport.FitWidth(); });
+            fitWidthButton.Visible=scrolling;
+            var header=Ui.Row(dimensions,Ui.Button("100%表示",delegate { viewport.SetScale(1); }),
+                Ui.Button("ウィンドウに合わせる",delegate { viewport.Fit(); }),fitWidthButton,smaller,larger,zoomText);
             header.Padding=new Padding(14,6,10,4); layout.Controls.Add(header,0,0);
-            layout.Controls.Add(viewport,0,1);
+            if (history!=null && history.Length!=0)
+            {
+                var body=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty };
+                body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,194));
+                body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                body.Controls.Add(BuildHistoryList(history),0,0);
+                body.Controls.Add(viewport,1,0);
+                layout.Controls.Add(body,0,1);
+            }
+            else layout.Controls.Add(viewport,0,1);
             var bottom=new TableLayoutPanel { Dock=DockStyle.Fill,AutoSize=true,Padding=new Padding(12,4,10,4),ColumnCount=1,RowCount=2 };
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             status=new Label { AutoEllipsis=true, Text=result, Dock=DockStyle.Fill,Height=24,ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft };
@@ -254,6 +274,71 @@ namespace ScreenInk
             bottom.Controls.Add(buttons,0,1); layout.Controls.Add(bottom,0,2); Controls.Add(layout);
             if (scrolling) viewport.FitWidth(); else viewport.Fit();
         }
+        private Control BuildHistoryList(CaptureHistoryEntry[] history)
+        {
+            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=2,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(8,0,6,0) };
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            panel.Controls.Add(Ui.Text("履歴（"+history.Length+"件）",10,true),0,0);
+            var list=new ListView
+            {
+                View=View.Details, VirtualMode=true, FullRowSelect=true, MultiSelect=false,
+                HideSelection=false, Dock=DockStyle.Fill, Margin=Padding.Empty,
+                AccessibleName="キャプチャ履歴"
+            };
+            list.Columns.Add("撮影時刻",86);
+            list.Columns.Add("画像サイズ",78);
+            list.RetrieveVirtualItem+=(sender,e)=>
+            {
+                var entry=history[e.ItemIndex];
+                e.Item=new ListViewItem(new[] { entry.CapturedAt.ToString("HH:mm:ss"),entry.Size.Width+" × "+entry.Size.Height });
+            };
+            list.VirtualListSize=history.Length;
+            bool changingSelection=false;
+            list.SelectedIndexChanged+=delegate
+            {
+                if (changingSelection || list.SelectedIndices.Count==0) return;
+                int index=list.SelectedIndices[0];
+                if (index==historyIndex) return;
+                if (SelectHistoryEntry(history[index])) historyIndex=index;
+                else
+                {
+                    changingSelection=true;
+                    list.Items[index].Selected=false;
+                    if (historyIndex>=0) list.Items[historyIndex].Selected=true;
+                    changingSelection=false;
+                }
+            };
+            Shown+=delegate
+            {
+                if (historyIndex>=0) list.Items[historyIndex].Selected=true;
+            };
+            panel.Controls.Add(list,0,1);
+            return panel;
+        }
+
+        private bool SelectHistoryEntry(CaptureHistoryEntry entry)
+        {
+            Bitmap next;
+            try { next=entry.Load(); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is ArgumentException || ex is System.Runtime.InteropServices.ExternalException || ex is OutOfMemoryException)
+            {
+                ShowError("履歴から画像を開けませんでした。\n"+ex.Message);
+                return false;
+            }
+
+            var previous=bitmap;
+            bitmap=next;
+            viewport.SetImage(bitmap,entry.Scrolling);
+            previous.Dispose();
+            dimensions.Text=entry.Size.Width+" × "+entry.Size.Height+" px";
+            fitWidthButton.Visible=entry.Scrolling;
+            status.Text=entry.CapturedAt.ToString("yyyy/MM/dd HH:mm:ss")+"  /  "+entry.Result;
+            Text=entry.Partial ? "ScreenInk  |  途中までのスクロール撮影" : "ScreenInk  |  プレビュー";
+            return true;
+        }
+
         private void StepZoom(bool increase)
         {
             double current=viewport.ScaleFactor;
