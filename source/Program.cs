@@ -66,6 +66,7 @@ namespace ScreenInk
         private readonly System.Windows.Forms.Timer captureDelay=new System.Windows.Forms.Timer { Interval=110 };
         private Rectangle pendingArea;
         private IntPtr pendingWindow;
+        private IntPtr popupForeground;
         private bool drawing,laser,busy,exiting,disposed;
         private SettingsForm editor;
         private PreviewForm preview;
@@ -112,7 +113,11 @@ namespace ScreenInk
             menu.Items.Add(keyStatus);
             menu.Items.Add("終了",null,delegate { ExitThread(); });
             menu.Opening+=delegate { TraceMenu("Opening"); UpdateMenu(); };
-            menu.Closing+=(sender,args)=>TraceMenu("Closing reason="+args.CloseReason);
+            menu.Closing+=(sender,args)=>
+            {
+                args.Cancel|=ShouldKeepPointerMenuOpen(args.CloseReason,Native.GetForegroundWindow());
+                if (store.Logging) TraceMenu("Closing reason="+args.CloseReason+" cancel="+args.Cancel);
+            };
             menu.Opened+=delegate
             {
                 overlay.SetMenuInputPaused(true);
@@ -123,6 +128,7 @@ namespace ScreenInk
             menu.Closed+=(sender,args)=>
             {
                 if (store.Logging) TraceMenu("Closed reason="+args.CloseReason);
+                popupForeground=IntPtr.Zero;
                 hotkeys.MenuVisible=false;
                 overlay.SetMenuInputPaused(false);
             };
@@ -227,8 +233,17 @@ namespace ScreenInk
         {
             if (exiting) return;
             if (menu.Visible) menu.Close();
+            popupForeground=Native.GetForegroundWindow();
             menu.Show(position,direction);
+            if (!menu.Visible) popupForeground=IntPtr.Zero;
             TraceMenu("Show完了");
+        }
+        private bool ShouldKeepPointerMenuOpen(ToolStripDropDownCloseReason reason,IntPtr foreground)
+        {
+            // A standalone drop-down can receive a focus-change close request even
+            // when the application that was foreground at Show() still owns focus.
+            return reason==ToolStripDropDownCloseReason.AppFocusChange &&
+                popupForeground!=IntPtr.Zero && foreground==popupForeground;
         }
         private void CloseMenuOutsidePointer(Point position)
         {

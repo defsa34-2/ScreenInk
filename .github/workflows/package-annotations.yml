@@ -195,6 +195,21 @@ jobs:
             $origin = [Drawing.Point]::new(80, 80)
             $show.Invoke($app, @($origin))
             if (!$popup.Visible) { throw 'The pointer menu did not open.' }
+            $owner = $appType.GetField('popupForeground', $flags)
+            $foreground = $owner.GetValue($app)
+            $owner.SetValue($app, [IntPtr]101)
+            $keepOpen = $appType.GetMethod('ShouldKeepPointerMenuOpen', $flags)
+            $focusChange = [Windows.Forms.ToolStripDropDownCloseReason]::AppFocusChange
+            if (!$keepOpen.Invoke($app, @($focusChange, [IntPtr]101)) -or
+                  $keepOpen.Invoke($app, @($focusChange, [IntPtr]102)) -or
+                  $keepOpen.Invoke($app, @([Windows.Forms.ToolStripDropDownCloseReason]::AppClicked, [IntPtr]101))) {
+              throw 'Only a focus-change notification within the original foreground window should be ignored.'
+            }
+            $owner.SetValue($app, $foreground)
+            if ($foreground -ne [IntPtr]::Zero) {
+              $popup.Close($focusChange)
+              if (!$popup.Visible) { throw 'The menu closed even though the foreground window had not changed.' }
+            }
             $dismiss.Invoke($app, @([Drawing.Point]::new(($popup.Left + 5), ($popup.Top + 5))))
             if (!$popup.Visible) { throw 'Clicking inside closed the menu.' }
             $dismiss.Invoke($app, @([Drawing.Point]::new(($popup.Right + 20), ($popup.Bottom + 20))))
