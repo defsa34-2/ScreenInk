@@ -23,7 +23,7 @@ namespace ScreenInk
         private Rectangle desktop, selection, dirty;
         private Stroke active;
         private Point anchor;
-        private bool dragging, hidden = true;
+        private bool dragging, menuInputPaused, hidden = true;
         private IntPtr penCursor, laserCursor;
         private Stroke laserStroke;
         private readonly List<(Stroke Stroke,long ExpiresAt)> laserTrails=new List<(Stroke,long)>();
@@ -73,15 +73,28 @@ namespace ScreenInk
                 HideLayer(); Native.SetCursor(Cursors.Default.Handle); return;
             }
             selection=mode==ToolMode.Window ? Native.WindowAt(Cursor.Position,out _) : target;
-            int style=Native.GetWindowLong(Handle,-20);
-            Native.SetWindowLong(Handle,-20,mode==ToolMode.Normal ? style|Transparent : style & ~Transparent);
+            UpdateInputStyle();
             if (mode==ToolMode.Draw && penCursor==IntPtr.Zero) UpdatePen();
             if (mode==ToolMode.Laser && laserCursor==IntPtr.Zero)
                 laserCursor=Native.PenCursor(Color.Red,9);
             hidden=false;
             RefreshInk();
-            Native.SetWindowPos(Handle,new IntPtr(-1),desktop.X,desktop.Y,desktop.Width,desktop.Height,0x10|0x40);
+            Native.SetWindowPos(Handle,new IntPtr(-1),desktop.X,desktop.Y,desktop.Width,desktop.Height,0x10|0x40|(menuInputPaused ? 0x04u : 0));
             Native.SetCursor(CursorHandle());
+        }
+        internal void SetMenuInputPaused(bool paused)
+        {
+            if (menuInputPaused==paused) return;
+            if (paused) EndGesture();
+            menuInputPaused=paused;
+            UpdateInputStyle();
+        }
+        private void UpdateInputStyle()
+        {
+            int style=Native.GetWindowLong(Handle,-20);
+            bool passThrough=menuInputPaused || Mode==ToolMode.Normal;
+            int next=passThrough ? style|Transparent : style & ~Transparent;
+            if (style!=next) Native.SetWindowLong(Handle,-20,next);
         }
         private IntPtr CursorHandle()
         {
@@ -233,13 +246,13 @@ namespace ScreenInk
         protected override void WndProc(ref Message m)
         {
             if (m.Msg==0x21) { m.Result=new IntPtr(3); return; } // MA_NOACTIVATE
-            if (m.Msg==0x20 && Mode!=ToolMode.Normal) { Native.SetCursor(CursorHandle()); m.Result=new IntPtr(1); return; }
+            if (m.Msg==0x20 && Mode!=ToolMode.Normal && !menuInputPaused) { Native.SetCursor(CursorHandle()); m.Result=new IntPtr(1); return; }
             if (m.Msg==0x215)
             {
                 if (active!=null && active==laserStroke) FinishLaserStroke();
                 active=null; dragging=false;
             }
-            if (Mode!=ToolMode.Normal && !hidden)
+            if (Mode!=ToolMode.Normal && !hidden && !menuInputPaused)
             {
                 var p=MousePoint(m.LParam);
                 switch (m.Msg)

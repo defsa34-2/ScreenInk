@@ -112,10 +112,24 @@ namespace ScreenInk
             menu.Items.Add(keyStatus);
             menu.Items.Add("終了",null,delegate { ExitThread(); });
             menu.Opening+=delegate { UpdateMenu(); };
-            menu.Opened+=delegate { hotkeys.MenuVisible=true; };
-            menu.Closed+=delegate { hotkeys.MenuVisible=false; };
+            menu.Opened+=delegate
+            {
+                overlay.SetMenuInputPaused(true);
+                hotkeys.MenuVisible=true;
+                Native.SetWindowPos(menu.Handle,new IntPtr(-1),0,0,0,0,0x13); // Topmost, keep position/size, no activation.
+            };
+            menu.Closed+=delegate
+            {
+                hotkeys.MenuVisible=false;
+                overlay.SetMenuInputPaused(false);
+            };
             tray=new NotifyIcon { Text="ScreenInk  |  通常モード",Icon=icon,ContextMenuStrip=menu,Visible=true };
-            tray.DoubleClick+=delegate { Run(Command.Settings); };
+            tray.MouseClick+=TrayMouseClick;
+            tray.DoubleClick+=delegate
+            {
+                if (menu.Visible) menu.Close();
+                Run(Command.Settings);
+            };
             captureDelay.Tick+=delegate { captureDelay.Stop(); FinishCapture(); };
             hotkeys.Register(settings.Shortcuts);
             hotkeys.MenuRequested+=ShowMenuAtPointer;
@@ -183,11 +197,20 @@ namespace ScreenInk
         {
             tray.Icon=scrollCapture!=null ? scrollingIcon : overlay.FollowWindow ? windowInkIcon : icon;
         }
+        private void TrayMouseClick(object sender,MouseEventArgs e)
+        {
+            if (e.Button==MouseButtons.Left)
+                ShowMenu(Cursor.Position,ToolStripDropDownDirection.AboveLeft);
+        }
         private void ShowMenuAtPointer(Point position)
+        {
+            ShowMenu(position,ToolStripDropDownDirection.Default);
+        }
+        private void ShowMenu(Point position,ToolStripDropDownDirection direction)
         {
             if (exiting) return;
             if (menu.Visible) menu.Close();
-            menu.Show(position);
+            menu.Show(position,direction);
         }
         private void CloseMenuOutsidePointer(Point position)
         {

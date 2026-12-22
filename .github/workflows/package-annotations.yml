@@ -205,6 +205,28 @@ jobs:
             if ($popup.Visible -or $escape.GetValue($hotkeys)) {
               throw 'Escape did not close the menu and release the temporary binding.'
             }
+            $overlay = $appType.GetField('overlay', $flags).GetValue($app)
+            $overlayType = $overlay.GetType()
+            $paused = $overlayType.GetField('menuInputPaused', $flags)
+            $mode = $overlayType.GetProperty('Mode', $flags)
+            $drawItem = $popup.Items[0]
+            for ($i=0; $i -lt 6; $i++) {
+              $show.Invoke($app, @($origin))
+              if (!$popup.Visible -or !$paused.GetValue($overlay)) {
+                throw 'The menu did not reopen over the current drawing mode.'
+              }
+              $drawItem.PerformClick()
+              $popup.Close()
+              $expectedMode = if ($i % 2 -eq 0) { 'Draw' } else { 'Normal' }
+              if ($paused.GetValue($overlay) -or $mode.GetValue($overlay).ToString() -ne $expectedMode) {
+                throw 'Selecting Draw/Normal did not restore overlay input in the next mode.'
+              }
+            }
+            $trayClick = $appType.GetMethod('TrayMouseClick', $flags)
+            $args = [Windows.Forms.MouseEventArgs]::new([Windows.Forms.MouseButtons]::Left, 1, 80, 80, 0)
+            $trayClick.Invoke($app, @($null, $args))
+            if (!$popup.Visible) { throw 'The tray left-click did not open the shared menu.' }
+            $popup.Close()
           }
           finally { $app.Dispose() }
       - name: Stage portable package
