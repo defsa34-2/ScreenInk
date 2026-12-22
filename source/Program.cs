@@ -12,8 +12,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("ScreenInk")]
 [assembly: AssemblyProduct("ScreenInk")]
 [assembly: AssemblyDescription("画面に直接書き込めるキャプチャツール")]
-[assembly: AssemblyVersion("1.2.7.0")]
-[assembly: AssemblyFileVersion("1.2.7.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace ScreenInk
 {
