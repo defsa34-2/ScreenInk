@@ -170,24 +170,6 @@ namespace ScreenInk
                 using (var d=new FolderBrowserDialog { SelectedPath=folder.Text,Description="キャプチャした PNG の保存先" })
                     if (d.ShowDialog(this)==DialogResult.OK) folder.Text=d.SelectedPath;
             })));
-            Add(p,Label("プレビュー"));
-            var preview=new CheckBox { Text="キャプチャ後に画像を表示する",Checked=draft.Preview,AutoSize=true };
-            preview.CheckedChanged+=delegate { draft.Preview=preview.Checked; }; Add(p,preview);
-            Add(p,Label("キャプチャ履歴"));
-            var generations=new NumericUpDown
-            {
-                Minimum=0,Maximum=int.MaxValue,Value=Math.Max(0,draft.CaptureHistoryLimit),
-                Enabled=draft.CaptureHistoryLimit>=0,Width=100
-            };
-            var unlimited=new CheckBox { Text="無制限",Checked=draft.CaptureHistoryLimit<0,AutoSize=true };
-            EventHandler updateHistory=delegate
-            {
-                generations.Enabled=!unlimited.Checked;
-                draft.CaptureHistoryLimit=unlimited.Checked ? -1 : (int)generations.Value;
-            };
-            generations.ValueChanged+=updateHistory;
-            unlimited.CheckedChanged+=updateHistory;
-            Add(p,Ui.Row(generations,Ui.Text("件（0で履歴なし）"),unlimited));
             Add(p,Label("テンポラリ画像保持世代"));
             var sessions=new NumericUpDown { Minimum=0,Maximum=int.MaxValue,Value=draft.CaptureHistoryGenerations,Width=100 };
             sessions.ValueChanged+=delegate { draft.CaptureHistoryGenerations=(int)sessions.Value; };

@@ -59,7 +59,6 @@ namespace ScreenInk
         public OutputMode Output;
         public CaptureMode CaptureMode;
         public int ScrollTolerance = 15;
-        public int CaptureHistoryLimit=10;
         public int CaptureHistoryGenerations;
         internal const int MinLaserTrailMilliseconds=100, MaxLaserTrailMilliseconds=10000;
         public int LaserTrailMilliseconds=900;
@@ -113,7 +112,6 @@ namespace ScreenInk
             WidthIndex = Math.Max(0, Math.Min(WidthIndex, Widths.Length - 1));
             Opacity = Math.Max(5, Math.Min(95, Opacity));
             ScrollTolerance = Math.Max(0, Math.Min(40, ScrollTolerance));
-            CaptureHistoryLimit=Math.Max(-1,CaptureHistoryLimit);
             CaptureHistoryGenerations=Math.Max(0,CaptureHistoryGenerations);
             LaserTrailMilliseconds=Math.Max(MinLaserTrailMilliseconds,Math.Min(MaxLaserTrailMilliseconds,LaserTrailMilliseconds));
             if (string.IsNullOrWhiteSpace(Folder)) Folder = defaults.Folder;

@@ -69,6 +69,7 @@ namespace ScreenInk
         private readonly ToolStripMenuItem keyStatus=new ToolStripMenuItem("ショートカットの登録状況…");
         private readonly ToolStripMenuItem captureModes=new ToolStripMenuItem("キャプチャモード");
         private readonly ToolStripMenuItem historyMenu=new ToolStripMenuItem("キャプチャ履歴を開く");
+        private readonly ToolStripMenuItem autoPreviewMenu=new ToolStripMenuItem("キャプチャ後に画像を表示する");
         private readonly ToolStripMenuItem finishScroll=new ToolStripMenuItem("ここまで撮影");
         private readonly ToolStripMenuItem cancelScroll=new ToolStripMenuItem("スクロール撮影を取り消す");
         private readonly System.Windows.Forms.Timer captureDelay=new System.Windows.Forms.Timer { Interval=110 };
@@ -86,7 +87,7 @@ namespace ScreenInk
         internal TrayApp(Store store,Settings settings)
         {
             this.store=store; this.settings=settings;
-            history=new CaptureHistory(store.DirectoryPath,settings.CaptureHistoryLimit,settings.CaptureHistoryGenerations,store.Log);
+            history=new CaptureHistory(store.DirectoryPath,settings.CaptureHistoryGenerations,store.Log);
             overlay=new Overlay(settings);
             overlay.Selected+=RegionSelected; overlay.Cancelled+=CancelTool;
             overlay.ScrollTargetSelected+=StartScrollCapture;
@@ -119,6 +120,8 @@ namespace ScreenInk
             Add(Command.ScrollCapture);
             historyMenu.Click+=delegate { OpenHistory(); };
             menu.Items.Add(historyMenu);
+            autoPreviewMenu.Click+=delegate { ToggleAutoPreview(); };
+            menu.Items.Add(autoPreviewMenu);
             finishScroll.Click+=delegate { FinishScrollHere(); };
             cancelScroll.Click+=delegate { CancelTool(); };
             menu.Items.Add(finishScroll);
@@ -205,6 +208,8 @@ namespace ScreenInk
             commands[Command.Capture].Text="キャプチャ（"+Settings.CaptureLabels[(int)settings.CaptureMode]+"）";
             captureModes.Enabled=editor==null && !busy;
             historyMenu.Enabled=editor==null && !busy && history.Count>0;
+            autoPreviewMenu.Enabled=editor==null && !busy;
+            autoPreviewMenu.Checked=settings.Preview;
             for (int index=0;index<captureModes.DropDownItems.Count;index++)
                 ((ToolStripMenuItem)captureModes.DropDownItems[index]).Checked=index==(int)settings.CaptureMode;
             keyStatus.Visible=hotkeys.Failures.Count>0;
@@ -532,7 +537,7 @@ namespace ScreenInk
             try { store.Save(candidate); }
             catch { if (changed.Length>0) hotkeys.Register(settings.Shortcuts); throw; }
             settings=candidate; overlay.Settings=settings; overlay.UpdatePen();
-            history.SetLimits(settings.CaptureHistoryLimit,settings.CaptureHistoryGenerations);
+            history.SetGenerations(settings.CaptureHistoryGenerations);
             hotkeys.MouseDiagnosticsEnabled=store.Logging;
             store.Log("設定保存");
             TraceMenu("診断有効 マウス監視="+hotkeys.MouseMenuRegistered);
@@ -590,6 +595,26 @@ namespace ScreenInk
             }
             finally { image?.Dispose(); }
         }
+        private void ToggleAutoPreview()
+        {
+            if (exiting || busy || editor!=null) return;
+            var next=settings.Copy();
+            next.Preview=!next.Preview;
+            try
+            {
+                store.Save(next);
+                settings=next;
+                overlay.Settings=next;
+                autoPreviewMenu.Checked=next.Preview;
+                store.Log("キャプチャ後のプレビュー表示="+next.Preview);
+            }
+            catch (Exception ex)
+            {
+                store.Log("プレビュー設定の保存に失敗 "+ex);
+                Balloon("プレビュー設定を保存できませんでした",ex.Message);
+            }
+        }
+
         private void OpenHistory()
         {
             if (exiting || busy || editor!=null || history.Count==0) return;

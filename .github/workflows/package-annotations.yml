@@ -241,6 +241,19 @@ jobs:
             if (!$popup.Visible) { throw 'The tray left-click did not open the shared menu.' }
             $popup.Close()
             $currentSettings = $appType.GetField('settings', $flags)
+            $historyMenu = $appType.GetField('historyMenu', $flags).GetValue($app)
+            $autoPreview = $appType.GetField('autoPreviewMenu', $flags).GetValue($app)
+            if ($popup.Items.IndexOf($autoPreview) -ne ($popup.Items.IndexOf($historyMenu) + 1) -or !$autoPreview.Checked) {
+              throw 'The checked auto-preview setting must be next to the history menu.'
+            }
+            $autoPreview.PerformClick()
+            if ($currentSettings.GetValue($app).Preview -or $autoPreview.Checked) {
+              throw 'The menu did not turn off auto-preview.'
+            }
+            $autoPreview.PerformClick()
+            if (!$currentSettings.GetValue($app).Preview -or !$autoPreview.Checked) {
+              throw 'The menu did not turn auto-preview back on.'
+            }
             $palette = $currentSettings.GetValue($app)
             $palette.Colors = [string[]]@('#FF455E', '#FFD23F', '#24CF9A', '#4599FF', '#FFFFFF')
             $palette.ColorIndex = 0
@@ -275,7 +288,7 @@ jobs:
             }
           }
           finally { $app.Dispose() }
-      - name: Check capture history retention, preview and cleanup
+      - name: Check current capture history, preview and cleanup
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -285,7 +298,6 @@ jobs:
           $type = $assembly.GetType('ScreenInk.CaptureHistory', $true)
           $add = $type.GetMethod('Add', $flags)
           $snapshot = $type.GetMethod('Snapshot', $flags)
-          $setLimit = $type.GetMethod('SetLimits', $flags)
           $dir = [IO.Path]::Combine($env:RUNNER_TEMP, ('screenink-history-' + [Guid]::NewGuid().ToString('N')))
           $root = [IO.Path]::Combine($dir, 'CaptureHistory')
           $orphan = [IO.Path]::Combine($root, ('session-' + [Guid]::NewGuid().ToString('N')))
@@ -293,20 +305,16 @@ jobs:
           [IO.File]::WriteAllText([IO.Path]::Combine($orphan, 'session.lock'), '')
           $ctor = $type.GetConstructors($flags)[0]
           $noop = [Action[string]]{ param($message) }
-          $history = $ctor.Invoke([object[]]@($dir, 0, 0, $noop))
+          $history = $ctor.Invoke([object[]]@($dir, 0, $noop))
           $image = [Drawing.Bitmap]::new(32, 24)
           $preview = $null
           try {
-            if ((Test-Path -LiteralPath $orphan) -or $null -ne $add.Invoke($history, @($image, 'disabled', $false, $false))) {
-              throw 'Startup orphan cleanup or zero retention failed.'
-            }
-
-            $setLimit.Invoke($history, @(2, 0))
+            if (Test-Path -LiteralPath $orphan) { throw 'Startup orphan cleanup failed.' }
             $first = $add.Invoke($history, @($image, 'first', $false, $false))
             $entryType = $first.GetType()
             $path = $entryType.GetProperty('FilePath', $flags)
             $firstFile = $path.GetValue($first)
-            $other = $ctor.Invoke([object[]]@($dir, 0, 0, $noop))
+            $other = $ctor.Invoke([object[]]@($dir, 0, $noop))
             try {
               if (!(Test-Path -LiteralPath $firstFile)) { throw 'Cleanup removed a live session.' }
             }
@@ -316,8 +324,8 @@ jobs:
             $image.SetPixel(0,0,[Drawing.Color]::Red)
             $third = $add.Invoke($history, @($image, 'third', $false, $false))
             $entries = $snapshot.Invoke($history, $null)
-            if ($entries.Count -ne 2 -or (Test-Path -LiteralPath $firstFile) -or
-                ![object]::ReferenceEquals($entries[0], $third)) { throw 'Oldest-first eviction failed.' }
+            if ($entries.Count -ne 3 -or !(Test-Path -LiteralPath $firstFile) -or
+                ![object]::ReferenceEquals($entries[0], $third)) { throw 'Current history must retain every capture, newest first.' }
 
             $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
             $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), 'current', $dir, $false, $entries, 0))
@@ -347,15 +355,10 @@ jobs:
             $preview.Dispose()
             $preview = $null
 
-            $setLimit.Invoke($history, @(-1, 0))
-            foreach ($index in 1..3) { $null = $add.Invoke($history, @($image, 'unlimited', $false, $false)) }
-            if ($snapshot.Invoke($history, $null).Count -ne 5) { throw 'Unlimited history discarded entries.' }
-            $setLimit.Invoke($history, @(0, 0))
-            if ($snapshot.Invoke($history, $null).Count -ne 0 -or (Get-ChildItem $root -Directory)) {
-              throw 'Turning history off did not remove the session images.'
+            foreach ($index in 1..12) { $null = $add.Invoke($history, @($image, 'unlimited', $false, $false)) }
+            if ($snapshot.Invoke($history, $null).Count -ne 15 -or !(Test-Path -LiteralPath $firstFile)) {
+              throw 'Current history discarded captures.'
             }
-            $setLimit.Invoke($history, @(1, 0))
-            $null = $add.Invoke($history, @($image, 'shutdown', $false, $false))
           }
           finally {
             if ($preview) { $preview.Dispose() }
@@ -380,15 +383,18 @@ jobs:
           $noop = [Action[string]]{ param($message) }
           try {
             foreach ($i in 1..4) {
-              $history = $ctor.Invoke([object[]]@($dir, 10, 3, $noop))
+              $history = $ctor.Invoke([object[]]@($dir, 3, $noop))
               try {
                 $previous = $snapshot.Invoke($history, $null)
-                if ($previous.Count -ne ($i-1)) { throw 'A prior session was lost before creating a new session.' }
+                if ($previous.Count -ne 0) { throw 'A prior session appeared in the current preview history.' }
+                foreach ($previousPath in $paths) {
+                  if (!(Test-Path -LiteralPath $previousPath)) { throw 'A prior session was deleted before a new capture.' }
+                }
                 $entry = $add.Invoke($history, @($image, 'capture', $true, $false))
                 $path = $entry.GetType().GetProperty('FilePath', $flags)
                 $paths.Add($path.GetValue($entry))
                 if ($i -eq 4 -and ((Test-Path -LiteralPath $paths[0]) -or
-                    $snapshot.Invoke($history, $null).Count -ne 3)) {
+                    $snapshot.Invoke($history, $null).Count -ne 1)) {
                   throw 'The fourth session did not prune only the oldest.'
                 }
               }
@@ -397,19 +403,19 @@ jobs:
               [IO.Directory]::SetCreationTimeUtc([IO.Path]::GetDirectoryName($paths[$i-1]), [DateTime]::UtcNow.AddDays($i-5))
             }
 
-            $history = $ctor.Invoke([object[]]@($dir, 10, 3, $noop))
+            $history = $ctor.Invoke([object[]]@($dir, 3, $noop))
             try {
-              $archived = $snapshot.Invoke($history, $null)
-              if ($archived.Count -ne 3 -or !$archived[0].GetType().GetProperty('Scrolling', $flags).GetValue($archived[0])) {
-                throw 'Retained captures or their scrolling metadata did not survive restart.'
+              if ($snapshot.Invoke($history, $null).Count -ne 0) { throw 'Archived PNGs must stay out of preview history.' }
+              foreach ($index in 1..3) {
+                if (!(Test-Path -LiteralPath $paths[$index])) { throw 'A retained PNG was missing after restart.' }
               }
-              $bitmap = $archived[0].GetType().GetMethod('Load', $flags).Invoke($archived[0], $null)
+              $bitmap = [Drawing.Bitmap]::new([string]$paths[1])
               try { if ($bitmap.Width -ne 32) { throw 'An archived capture could not be reopened.' } }
               finally { $bitmap.Dispose() }
             }
             finally { $history.Dispose() }
 
-            $history = $ctor.Invoke([object[]]@($dir, 10, 0, $noop))
+            $history = $ctor.Invoke([object[]]@($dir, 0, $noop))
             try {
               if ($snapshot.Invoke($history, $null).Count -ne 0 -or (Get-ChildItem (Join-Path $dir 'CaptureHistory') -Directory)) {
                 throw 'Zero generations did not remove old sessions at startup.'
