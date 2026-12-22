@@ -198,6 +198,13 @@ jobs:
             if ($popup.Visible) { throw 'Clicking outside did not close the menu.' }
             $show.Invoke($app, @($origin))
             if (!$popup.Visible) { throw 'A single request did not reopen the menu.' }
+            $hotkeys = $appType.GetField('hotkeys', $flags).GetValue($app)
+            $escape = $hotkeys.GetType().GetField('escape', $flags)
+            if (!$escape.GetValue($hotkeys)) { throw 'Escape was not registered while the menu was open.' }
+            $appType.GetMethod('HandleEscape', $flags).Invoke($app, $null)
+            if ($popup.Visible -or $escape.GetValue($hotkeys)) {
+              throw 'Escape did not close the menu and release the temporary binding.'
+            }
           }
           finally { $app.Dispose() }
       - name: Stage portable package

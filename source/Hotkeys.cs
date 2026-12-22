@@ -32,7 +32,12 @@ namespace ScreenInk
         internal event Action<Command> Pressed;
         internal event Action EscapePressed, DisplayChanged;
         internal event Action<Point> MenuRequested, MousePressed;
-        internal bool MenuVisible { get; set; }
+        private bool menuVisible, toolUsesEscape, escape;
+        internal bool MenuVisible
+        {
+            get { return menuVisible; }
+            set { menuVisible=value; UpdateEscapeRegistration(); }
+        }
         internal Hotkeys()
         {
             CreateHandle(new CreateParams { Caption="ScreenInk Shortcuts", ExStyle=0x80 });
@@ -110,11 +115,16 @@ namespace ScreenInk
             foreach (var id in active) Native.UnregisterHotKey(Handle,id);
             active.Clear();
         }
-        private bool escape;
         internal void SetEscape(bool on)
         {
-            if (on && !escape) escape=Native.RegisterHotKey(Handle,EscapeId,0x4000,(uint)Keys.Escape);
-            if (!on && escape) { Native.UnregisterHotKey(Handle,EscapeId); escape=false; }
+            toolUsesEscape=on;
+            UpdateEscapeRegistration();
+        }
+        private void UpdateEscapeRegistration()
+        {
+            bool needed=toolUsesEscape || menuVisible;
+            if (needed && !escape) escape=Native.RegisterHotKey(Handle,EscapeId,0x4000,(uint)Keys.Escape);
+            if (!needed && escape) { Native.UnregisterHotKey(Handle,EscapeId); escape=false; }
         }
         protected override void WndProc(ref Message m)
         {
@@ -138,6 +148,7 @@ namespace ScreenInk
         public void Dispose()
         {
             if (mouseHook!=IntPtr.Zero) UnhookWindowsHookEx(mouseHook);
+            MenuVisible=false;
             Clear(); SetEscape(false); DestroyHandle();
         }
     }
