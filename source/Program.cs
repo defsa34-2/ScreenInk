@@ -111,19 +111,24 @@ namespace ScreenInk
             keyStatus.Click+=delegate { MessageBox.Show(string.Join("\n",hotkeys.Failures.Values),"ショートカットの登録状況",MessageBoxButtons.OK,MessageBoxIcon.Information); };
             menu.Items.Add(keyStatus);
             menu.Items.Add("終了",null,delegate { ExitThread(); });
-            menu.Opening+=delegate { UpdateMenu(); };
+            menu.Opening+=delegate { TraceMenu("Opening"); UpdateMenu(); };
+            menu.Closing+=(sender,args)=>TraceMenu("Closing reason="+args.CloseReason);
             menu.Opened+=delegate
             {
                 overlay.SetMenuInputPaused(true);
                 hotkeys.MenuVisible=true;
-                Native.SetWindowPos(menu.Handle,new IntPtr(-1),0,0,0,0,0x13); // Topmost, keep position/size, no activation.
+                bool raised=Native.SetWindowPos(menu.Handle,new IntPtr(-1),0,0,0,0,0x13); // Topmost, keep position/size, no activation.
+                if (store.Logging) TraceMenu("Opened bounds="+menu.Bounds+" topmost="+raised);
             };
-            menu.Closed+=delegate
+            menu.Closed+=(sender,args)=>
             {
+                if (store.Logging) TraceMenu("Closed reason="+args.CloseReason);
                 hotkeys.MenuVisible=false;
                 overlay.SetMenuInputPaused(false);
             };
             tray=new NotifyIcon { Text="ScreenInk  |  通常モード",Icon=icon,ContextMenuStrip=menu,Visible=true };
+            tray.MouseDown+=(sender,args)=>{ if (store.Logging) TraceMenu("トレイ Down button="+args.Button); };
+            tray.MouseUp+=(sender,args)=>{ if (store.Logging) TraceMenu("トレイ Up button="+args.Button); };
             tray.MouseClick+=TrayMouseClick;
             tray.DoubleClick+=delegate
             {
@@ -132,6 +137,8 @@ namespace ScreenInk
             };
             captureDelay.Tick+=delegate { captureDelay.Stop(); FinishCapture(); };
             hotkeys.Register(settings.Shortcuts);
+            hotkeys.MouseDiagnosticsEnabled=store.Logging;
+            hotkeys.Diagnostic+=TraceMenu;
             hotkeys.MenuRequested+=ShowMenuAtPointer;
             hotkeys.MousePressed+=CloseMenuOutsidePointer;
             if (!hotkeys.StartMouseMenu()) store.Log("Ctrl + Alt + 右クリックを登録できませんでした");
@@ -185,7 +192,9 @@ namespace ScreenInk
         {
             if (exiting || busy || editor!=null || preview!=null) return;
             var mode=laser ? ToolMode.Laser : drawing && overlay.InkVisible ? ToolMode.Draw : ToolMode.Normal;
+            ToolMode previous=overlay.Mode;
             overlay.SetMode(mode);
+            if (store.Logging) TraceMenu("モード "+previous+" -> "+mode+" followWindow="+overlay.FollowWindow);
             UpdateTrayIcon();
             hotkeys.SetEscape(mode!=ToolMode.Normal);
             string scope=overlay.FollowWindow ? "ウィンドウごと" : "画面全体";
@@ -197,13 +206,21 @@ namespace ScreenInk
         {
             tray.Icon=scrollCapture!=null ? scrollingIcon : overlay.FollowWindow ? windowInkIcon : icon;
         }
+        private void TraceMenu(string message)
+        {
+            if (!store.Logging) return;
+            store.Log("メニュー診断 "+message+" | mode="+overlay.Mode+" visible="+menu.Visible+
+                " foreground=0x"+Native.GetForegroundWindow().ToInt64().ToString("X"));
+        }
         private void TrayMouseClick(object sender,MouseEventArgs e)
         {
+            if (store.Logging) TraceMenu("トレイ Click button="+e.Button);
             if (e.Button==MouseButtons.Left)
                 ShowMenu(Cursor.Position,ToolStripDropDownDirection.AboveLeft);
         }
         private void ShowMenuAtPointer(Point position)
         {
+            if (store.Logging) TraceMenu("右クリック表示要求 受信 point="+position);
             ShowMenu(position,ToolStripDropDownDirection.Default);
         }
         private void ShowMenu(Point position,ToolStripDropDownDirection direction)
@@ -211,11 +228,14 @@ namespace ScreenInk
             if (exiting) return;
             if (menu.Visible) menu.Close();
             menu.Show(position,direction);
+            TraceMenu("Show完了");
         }
         private void CloseMenuOutsidePointer(Point position)
         {
-            if (menu.Visible && !ContainsMenuPoint(menu,position))
-                menu.Close(ToolStripDropDownCloseReason.AppClicked);
+            if (!menu.Visible) return;
+            bool inside=ContainsMenuPoint(menu,position);
+            if (store.Logging) TraceMenu("クリック位置 "+(inside ? "メニュー内" : "メニュー外")+" point="+position);
+            if (!inside) menu.Close(ToolStripDropDownCloseReason.AppClicked);
         }
         private static bool ContainsMenuPoint(ToolStripDropDown popup,Point position)
         {
@@ -225,6 +245,7 @@ namespace ScreenInk
         }
         private void HandleEscape()
         {
+            TraceMenu("Esc 受信");
             if (menu.Visible) { menu.Close(); return; }
             if (scrollCapture!=null) FinishScrollHere();
             else CancelTool();
@@ -408,7 +429,10 @@ namespace ScreenInk
             }
             try { store.Save(candidate); }
             catch { if (changed.Length>0) hotkeys.Register(settings.Shortcuts); throw; }
-            settings=candidate; overlay.Settings=settings; overlay.UpdatePen(); store.Log("設定保存");
+            settings=candidate; overlay.Settings=settings; overlay.UpdatePen();
+            hotkeys.MouseDiagnosticsEnabled=store.Logging;
+            store.Log("設定保存");
+            TraceMenu("診断有効 マウス監視="+hotkeys.MouseMenuRegistered);
             return null;
         }
         private void StartCapture(Rectangle area,IntPtr window)

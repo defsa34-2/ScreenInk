@@ -182,7 +182,10 @@ jobs:
             $binding.Modifiers = 'None'
           }
           $storeType = $assembly.GetType('ScreenInk.Store', $true)
-          $store = $storeType.GetConstructors($flags)[0].Invoke(@($env:RUNNER_TEMP))
+          $logs = Join-Path $env:RUNNER_TEMP ('screenink-menu-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $logs | Out-Null
+          $store = $storeType.GetConstructors($flags)[0].Invoke(@($logs))
+          $storeType.GetField('Logging', $flags).SetValue($store, $true)
           $appType = $assembly.GetType('ScreenInk.TrayApp', $true)
           $app = $appType.GetConstructors($flags)[0].Invoke(@($store, $settings))
           try {
@@ -227,6 +230,13 @@ jobs:
             $trayClick.Invoke($app, @($null, $args))
             if (!$popup.Visible) { throw 'The tray left-click did not open the shared menu.' }
             $popup.Close()
+            $hotkeyType = $hotkeys.GetType()
+            $traceMessage = [Windows.Forms.Message]::Create($hotkeys.Handle, 0x8003, [IntPtr]0x204, [IntPtr]0x33)
+            $hotkeyType.GetMethod('WndProc', $flags).Invoke($hotkeys, [object[]]@($traceMessage))
+            $log = Get-Content (Join-Path $logs 'ScreenInk.log') -Raw
+            foreach ($entry in @((-join ([char[]](0x30de,0x30a6,0x30b9,0x76e3,0x8996))), (-join ([char[]](0x53f3,0x30dc,0x30bf,0x30f3,0x20,0x44,0x6f,0x77,0x6e))), 'Opening', 'Opened', (-join ([char[]](0x30e1,0x30cb,0x30e5,0x30fc,0x5916))), 'Esc ', 'Closing', 'Closed', 'mode=Draw', 'button=Left')) {
+              if (!$log.Contains($entry)) { throw "Missing diagnostic entry: $entry" }
+            }
           }
           finally { $app.Dispose() }
       - name: Stage portable package

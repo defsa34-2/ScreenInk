@@ -9,8 +9,11 @@ namespace ScreenInk
 {
     internal sealed class Hotkeys : NativeWindow, IDisposable
     {
-        private const int Base=100, EscapeId=200, ShowMenuMessage=0x8001, OutsideClickMessage=0x8002;
+        private const int Base=100, EscapeId=200, ShowMenuMessage=0x8001, OutsideClickMessage=0x8002, MouseDiagnosticMessage=0x8003;
         private const int LeftDown=0x201, RightDown=0x204, RightUp=0x205, MiddleDown=0x207, ExtraDown=0x20B;
+        [Flags]
+        private enum MouseModifiers { None=0, Ctrl=1, Alt=2, Shift=4, Windows=8 }
+        private const int ConsumedFlag=0x10, OpenFlag=0x20, PostFailedFlag=0x40;
         private delegate IntPtr MouseHook(int code,IntPtr message,IntPtr data);
         [DllImport("user32.dll",SetLastError=true)]
         private static extern IntPtr SetWindowsHookEx(int kind,MouseHook callback,IntPtr module,uint thread);
@@ -32,6 +35,9 @@ namespace ScreenInk
         internal event Action<Command> Pressed;
         internal event Action EscapePressed, DisplayChanged;
         internal event Action<Point> MenuRequested, MousePressed;
+        internal event Action<string> Diagnostic;
+        internal bool MouseDiagnosticsEnabled { get; set; }
+        internal bool MouseMenuRegistered { get { return mouseHook!=IntPtr.Zero; } }
         private bool menuVisible, toolUsesEscape, escape;
         internal bool MenuVisible
         {
@@ -46,6 +52,8 @@ namespace ScreenInk
         internal bool StartMouseMenu()
         {
             mouseHook=SetWindowsHookEx(14,mouseCallback,GetModuleHandle(null),0);
+            int error=mouseHook==IntPtr.Zero ? Marshal.GetLastWin32Error() : 0;
+            if (MouseDiagnosticsEnabled) Diagnostic?.Invoke("マウス監視 登録="+(mouseHook!=IntPtr.Zero)+" error="+error);
             return mouseHook!=IntPtr.Zero;
         }
         private IntPtr HandleMouse(int code,IntPtr message,IntPtr data)
@@ -55,23 +63,36 @@ namespace ScreenInk
             int button=message.ToInt32();
             if (button==RightDown || button==RightUp)
             {
-                bool menuModifiers=button==RightDown && IsDown(Keys.ControlKey) && IsDown(Keys.Menu) &&
-                    !IsDown(Keys.ShiftKey) && !IsDown(Keys.LWin) && !IsDown(Keys.RWin);
-                if (RouteMenuMouseButton(button,menuModifiers,out bool openMenu))
+                var modifiers=button==RightDown || MouseDiagnosticsEnabled ? ReadMouseModifiers() : MouseModifiers.None;
+                bool menuModifiers=modifiers==(MouseModifiers.Ctrl | MouseModifiers.Alt);
+                bool consumed=RouteMenuMouseButton(button,menuModifiers,out bool openMenu);
+                if (MouseDiagnosticsEnabled)
                 {
-                    if (openMenu) PostMousePoint(ShowMenuMessage,data);
-                    return new IntPtr(1);
+                    int flags=(int)modifiers | (consumed ? ConsumedFlag : 0) | (openMenu ? OpenFlag : 0);
+                    PostMessage(Handle,MouseDiagnosticMessage,new IntPtr(button),new IntPtr(flags));
                 }
+                if (openMenu && !PostMousePoint(ShowMenuMessage,data) && MouseDiagnosticsEnabled)
+                    PostMessage(Handle,MouseDiagnosticMessage,new IntPtr(button),new IntPtr(PostFailedFlag));
+                if (consumed) return new IntPtr(1);
             }
             if (MenuVisible && (button==LeftDown || button==RightDown || button==MiddleDown || button==ExtraDown))
                 PostMousePoint(OutsideClickMessage,data);
             return CallNextHookEx(IntPtr.Zero,code,message,data);
         }
-        private void PostMousePoint(int message,IntPtr data)
+        private bool PostMousePoint(int message,IntPtr data)
         {
             // MSLLHOOKSTRUCT begins with a screen-coordinate POINT.
             int x=Marshal.ReadInt32(data,0), y=Marshal.ReadInt32(data,4);
-            PostMessage(Handle,message,new IntPtr(x),new IntPtr(y));
+            return PostMessage(Handle,message,new IntPtr(x),new IntPtr(y));
+        }
+        private static MouseModifiers ReadMouseModifiers()
+        {
+            MouseModifiers modifiers=MouseModifiers.None;
+            if (IsDown(Keys.ControlKey)) modifiers|=MouseModifiers.Ctrl;
+            if (IsDown(Keys.Menu)) modifiers|=MouseModifiers.Alt;
+            if (IsDown(Keys.ShiftKey)) modifiers|=MouseModifiers.Shift;
+            if (IsDown(Keys.LWin) || IsDown(Keys.RWin)) modifiers|=MouseModifiers.Windows;
+            return modifiers;
         }
         private static bool IsDown(Keys key) { return GetAsyncKeyState((int)key)<0; }
 
@@ -123,11 +144,30 @@ namespace ScreenInk
         private void UpdateEscapeRegistration()
         {
             bool needed=toolUsesEscape || menuVisible;
-            if (needed && !escape) escape=Native.RegisterHotKey(Handle,EscapeId,0x4000,(uint)Keys.Escape);
-            if (!needed && escape) { Native.UnregisterHotKey(Handle,EscapeId); escape=false; }
+            if (needed && !escape)
+            {
+                escape=Native.RegisterHotKey(Handle,EscapeId,0x4000,(uint)Keys.Escape);
+                int error=escape ? 0 : Marshal.GetLastWin32Error();
+                if (MouseDiagnosticsEnabled) Diagnostic?.Invoke("Esc 登録="+escape+" error="+error);
+            }
+            if (!needed && escape)
+            {
+                Native.UnregisterHotKey(Handle,EscapeId);
+                escape=false;
+                if (MouseDiagnosticsEnabled) Diagnostic?.Invoke("Esc 登録解除");
+            }
         }
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg==MouseDiagnosticMessage)
+            {
+                int flags=m.LParam.ToInt32();
+                if ((flags & PostFailedFlag)!=0) Diagnostic?.Invoke("メニュー表示要求の送信失敗");
+                else Diagnostic?.Invoke("右ボタン "+(m.WParam.ToInt32()==RightDown ? "Down" : "Up")+
+                    " modifiers="+(MouseModifiers)(flags & 0x0F)+" consume="+((flags & ConsumedFlag)!=0)+
+                    " show="+((flags & OpenFlag)!=0));
+                return;
+            }
             if (m.Msg==ShowMenuMessage || m.Msg==OutsideClickMessage)
             {
                 var point=new Point(m.WParam.ToInt32(),m.LParam.ToInt32());
