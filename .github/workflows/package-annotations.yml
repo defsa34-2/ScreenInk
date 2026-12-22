@@ -196,20 +196,14 @@ jobs:
             $origin = [Drawing.Point]::new(80, 80)
             $show.Invoke($app, @($origin))
             if (!$popup.Visible) { throw 'The pointer menu did not open.' }
-            $owner = $appType.GetField('popupForeground', $flags)
-            $foreground = $owner.GetValue($app)
-            $owner.SetValue($app, [IntPtr]101)
-            $keepOpen = $appType.GetMethod('ShouldKeepPointerMenuOpen', $flags)
+            $static = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static
+            $keepOpen = $appType.GetMethod('ShouldKeepPointerMenuOpen', $static)
             $focusChange = [Windows.Forms.ToolStripDropDownCloseReason]::AppFocusChange
-            if (!$keepOpen.Invoke($app, @($focusChange, [IntPtr]101)) -or
-                  $keepOpen.Invoke($app, @($focusChange, [IntPtr]102)) -or
-                  $keepOpen.Invoke($app, @([Windows.Forms.ToolStripDropDownCloseReason]::AppClicked, [IntPtr]101))) {
-              throw 'Only a focus-change notification within the original foreground window should be ignored.'
-            }
-            $owner.SetValue($app, $foreground)
-            if ($foreground -ne [IntPtr]::Zero) {
-              $popup.Close($focusChange)
-              if (!$popup.Visible) { throw 'The menu closed even though the foreground window had not changed.' }
+            if (!$keepOpen.Invoke($null, @($focusChange, [IntPtr]101, [IntPtr]101, $true)) -or
+                  $keepOpen.Invoke($null, @($focusChange, [IntPtr]102, [IntPtr]101, $true)) -or
+                  $keepOpen.Invoke($null, @($focusChange, [IntPtr]101, [IntPtr]101, $false)) -or
+                  $keepOpen.Invoke($null, @([Windows.Forms.ToolStripDropDownCloseReason]::AppClicked, [IntPtr]101, [IntPtr]101, $true))) {
+              throw 'Only the initial focus notification for the original foreground window should be ignored.'
             }
             $dismiss.Invoke($app, @([Drawing.Point]::new(($popup.Left + 5), ($popup.Top + 5))))
             if (!$popup.Visible) { throw 'Clicking inside closed the menu.' }

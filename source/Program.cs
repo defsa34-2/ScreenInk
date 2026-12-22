@@ -125,7 +125,8 @@ namespace ScreenInk
             menu.Opening+=delegate { TraceMenu("Opening"); UpdateMenu(); };
             menu.Closing+=(sender,args)=>
             {
-                args.Cancel|=ShouldKeepPointerMenuOpen(args.CloseReason,Native.GetForegroundWindow());
+                args.Cancel|=ShouldKeepPointerMenuOpen(args.CloseReason,Native.GetForegroundWindow(),popupForeground,
+                    popupOpening.IsRunning && popupOpening.ElapsedMilliseconds<250);
                 if (store.Logging) TraceMenu("Closing reason="+args.CloseReason+" cancel="+args.Cancel);
             };
             menu.Opened+=delegate
@@ -315,13 +316,13 @@ namespace ScreenInk
             }
             TraceMenu("Show完了");
         }
-        private bool ShouldKeepPointerMenuOpen(ToolStripDropDownCloseReason reason,IntPtr foreground)
+        private static bool ShouldKeepPointerMenuOpen(ToolStripDropDownCloseReason reason,IntPtr foreground,
+            IntPtr originalForeground,bool stillOpening)
         {
             // A standalone drop-down can receive a focus-change close request even
             // when the application that was foreground at Show() still owns focus.
             return reason==ToolStripDropDownCloseReason.AppFocusChange &&
-                popupForeground!=IntPtr.Zero && foreground==popupForeground &&
-                popupOpening.IsRunning && popupOpening.ElapsedMilliseconds<250;
+                originalForeground!=IntPtr.Zero && foreground==originalForeground && stillOpening;
         }
         private void CloseMenuOutsidePointer(Point position)
         {
