@@ -12,8 +12,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("ScreenInk")]
 [assembly: AssemblyProduct("ScreenInk")]
 [assembly: AssemblyDescription("画面に直接書き込めるキャプチャツール")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace ScreenInk
 {
@@ -583,7 +583,7 @@ namespace ScreenInk
                 }
                 if (settings.Preview || errors.Count>0 || reason!=null)
                 {
-                    preview=new PreviewForm(image,result,settings.Folder,scrolling,history.Snapshot(),recorded==null ? -1 : 0);
+                    preview=new PreviewForm(image,result,settings.Folder,history.RootDirectory,scrolling,history.Snapshot(),recorded==null ? -1 : 0);
                     image=null;
                     ShowPreview(reason!=null);
                 }
@@ -626,7 +626,7 @@ namespace ScreenInk
             try
             {
                 image=latest.Load();
-                preview=new PreviewForm(image,latest.Result,settings.Folder,latest.Scrolling,entries,0);
+                preview=new PreviewForm(image,latest.Result,settings.Folder,history.RootDirectory,latest.Scrolling,entries,0);
                 image=null;
                 overlay.HideLayer();
                 ShowPreview(latest.Partial);

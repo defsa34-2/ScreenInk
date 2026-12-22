@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -235,11 +236,11 @@ namespace ScreenInk
         private readonly Label zoomText=Ui.Text("",10,true);
         private static readonly double[] ZoomLevels={.01,.02,.05,.1,.125,.25,.33,.5,.67,.75,1,1.25,1.5,2,3,4,6,8,12,16,24,32};
         private readonly Label status;
-        private readonly string folder;
-        internal PreviewForm(Bitmap bmp,string result,string folder,bool scrolling=false,
+        private readonly string folder, historyFolder;
+        internal PreviewForm(Bitmap bmp,string result,string folder,string historyFolder,bool scrolling=false,
             CaptureHistoryEntry[] history=null,int selectedIndex=-1)
         {
-            bitmap=bmp; this.folder=folder; historyIndex=selectedIndex;
+            bitmap=bmp; this.folder=folder; this.historyFolder=historyFolder; historyIndex=selectedIndex;
             Text="ScreenInk  |  プレビュー"; Icon=Ui.AppIcon(); Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi;
             StartPosition=FormStartPosition.CenterScreen; ClientSize=new Size(800,540); MinimumSize=new Size(500,360);
             var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Margin=Padding.Empty,BackColor=Ui.Paper };
@@ -275,7 +276,11 @@ namespace ScreenInk
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             status=new Label { AutoEllipsis=true, Text=result, Dock=DockStyle.Fill,Height=24,ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft };
             bottom.Controls.Add(status,0,0);
-            var buttons=Ui.Row(Ui.Button("コピー",delegate { TryCopy(); }),Ui.Button("名前を付けて保存…",delegate { SaveAs(); }),Ui.Button("閉じる",delegate { Close(); },true));
+            var openFolder=Ui.Button("履歴フォルダーを開く",OpenHistoryFolder);
+            openFolder.Name="openHistoryFolder";
+            var buttons=Ui.Row(Ui.Button("コピー",delegate { TryCopy(); }),
+                Ui.Button("名前を付けて保存…",delegate { SaveAs(); }),openFolder,
+                Ui.Button("閉じる",delegate { Close(); },true));
             bottom.Controls.Add(buttons,0,1); layout.Controls.Add(bottom,0,2); Controls.Add(layout);
             if (scrolling) viewport.FitWidth(); else viewport.Fit();
         }
@@ -362,6 +367,19 @@ namespace ScreenInk
         {
             try { CaptureOutput.Copy(bitmap); status.Text="クリップボードにコピーしました。"; }
             catch (Exception ex) { ShowError(ex.Message); }
+        }
+        private void OpenHistoryFolder(object sender,EventArgs args)
+        {
+            try
+            {
+                Directory.CreateDirectory(historyFolder);
+                using (Process.Start(new ProcessStartInfo(historyFolder) { UseShellExecute=true })) { }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is System.ComponentModel.Win32Exception)
+            {
+                ShowError("履歴フォルダーを開けませんでした。\n"+ex.Message);
+            }
         }
         private void SaveAs()
         {

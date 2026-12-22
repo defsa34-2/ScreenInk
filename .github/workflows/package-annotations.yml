@@ -328,7 +328,11 @@ jobs:
                 ![object]::ReferenceEquals($entries[0], $third)) { throw 'Current history must retain every capture, newest first.' }
 
             $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
-            $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), 'current', $dir, $false, $entries, 0))
+            $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), 'current', $dir, $root, $false, $entries, 0))
+            $historyButton = $preview.Controls.Find('openHistoryFolder', $true)
+            if ($historyButton.Length -ne 1 -or $formType.GetField('historyFolder', $flags).GetValue($preview) -ne $root) {
+              throw 'The preview must offer a button for the capture history root.'
+            }
             $viewport = $formType.GetField('viewport', $flags).GetValue($preview)
             $viewportType = $viewport.GetType()
             $viewportType.GetMethod('SetScale', $flags).Invoke($viewport, @([double]2.0))

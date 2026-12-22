@@ -39,6 +39,7 @@ namespace ScreenInk
         private FileStream sessionLock;
         private int generations;
 
+        internal string RootDirectory { get { return root; } }
         internal int Count { get { return entries.Count; } }
         internal CaptureHistoryEntry[] Snapshot() { return entries.ToArray(); }
 
