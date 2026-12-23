@@ -511,6 +511,101 @@ jobs:
             }
           }
           finally { $history.Dispose() }
+      - name: Check history image editing and revision order
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path 'source/bin/Release/ScreenInk.exe').Path)
+          $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
+          $historyType = $assembly.GetType('ScreenInk.CaptureHistory', $true)
+          $ctor = $historyType.GetConstructors($flags)[0]
+          $openFolder = $historyType.GetMethod('OpenFolder', $flags)
+          $snapshot = $historyType.GetMethod('Snapshot', $flags)
+          $addEdit = $historyType.GetMethod('AddEditedImage', $flags)
+          $dir = [IO.Path]::Combine($env:RUNNER_TEMP, ('screenink-edit-' + [Guid]::NewGuid().ToString('N')))
+          $old = [DateTime]::Today.AddDays(-20)
+          $stem = $old.ToString('yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture) + '_103001_200'
+          $folder = [IO.Path]::Combine($dir, 'CaptureHistory', $stem.Substring(0,8) + '_001')
+          $original = [IO.Path]::Combine($folder, ($stem + '.png'))
+          $noop = [Action[string]]{ param($message) }
+          $image = [Drawing.Bitmap]::new(100, 100)
+          $graphics = [Drawing.Graphics]::FromImage($image)
+          try { $graphics.Clear([Drawing.Color]::White) }
+          finally { $graphics.Dispose() }
+          [void][IO.Directory]::CreateDirectory($folder)
+          $image.Save($original, [Drawing.Imaging.ImageFormat]::Png)
+          [IO.File]::SetLastWriteTime($original, $old)
+          $history = $ctor.Invoke([object[]]@($dir, 0, $noop))
+          $view = $null
+          $rendered = $null
+          $preview = $null
+          try {
+            $null = $openFolder.Invoke($history, @($folder))
+            $entry = $snapshot.Invoke($history, $null)[0]
+            $entryType = $entry.GetType()
+            $path = $entryType.GetProperty('FilePath', $flags)
+            $number = $entryType.GetProperty('EditNumber', $flags)
+            $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($original))
+            $previewType = $assembly.GetType('ScreenInk.PreviewForm', $true)
+            $preview = $previewType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), '', $dir, $history, $false, $entry))
+            $editButton = $preview.Controls.Find('editHistoryImage', $true)
+            if ($editButton.Length -ne 1 -or !$editButton[0].Enabled) { throw 'The history preview has no edit action.' }
+
+            $viewType = $assembly.GetType('ScreenInk.OutlineViewport', $true)
+            $view = $viewType.GetConstructors($flags)[0].Invoke(@($image))
+            $view.Size = [Drawing.Size]::new(200, 200)
+            $viewType.BaseType.GetMethod('Fit', $flags).Invoke($view, $null)
+            $down = $viewType.GetMethod('OnMouseDown', $flags)
+            $up = $viewType.GetMethod('OnMouseUp', $flags)
+            $render = $viewType.GetMethod('RenderEditedImage', $flags)
+            $left = [Windows.Forms.MouseButtons]::Left
+            $down.Invoke($view, @([Windows.Forms.MouseEventArgs]::new($left, 1, 140, 100, 0)))
+            $up.Invoke($view, @([Windows.Forms.MouseEventArgs]::new($left, 1, 20, 20, 0)))
+            $viewType.GetProperty('UseEllipse', $flags).SetValue($view, $true)
+            $down.Invoke($view, @([Windows.Forms.MouseEventArgs]::new($left, 1, 60, 130, 0)))
+            $up.Invoke($view, @([Windows.Forms.MouseEventArgs]::new($left, 1, 160, 180, 0)))
+            $rendered = $render.Invoke($view, $null)
+            if ($rendered.Width -ne 100 -or $rendered.Height -ne 100 -or
+                $rendered.GetPixel(30,10).G -gt 32 -or $rendered.GetPixel(55,65).G -gt 32 -or
+                $rendered.GetPixel(55,75).G -ne 255 -or $image.GetPixel(30,10).G -ne 255) {
+              throw 'Scaled outlines did not render at original resolution, or changed the source.'
+            }
+            $one = $addEdit.Invoke($history, @($entry, $rendered))
+            $viewType.GetMethod('Undo', $flags).Invoke($view, $null)
+            $rendered.Dispose()
+            $rendered = $render.Invoke($view, $null)
+            if ($rendered.GetPixel(55,65).G -ne 255 -or $rendered.GetPixel(30,10).G -gt 32) {
+              throw 'Undo must remove only the most recent outline.'
+            }
+            $two = $addEdit.Invoke($history, @($one, $rendered))
+            if ([IO.Path]::GetFileName($path.GetValue($one)) -ne ($stem + '_001.png') -or
+                [IO.Path]::GetFileName($path.GetValue($two)) -ne ($stem + '_002.png') -or
+                [Convert]::ToBase64String([IO.File]::ReadAllBytes($original)) -ne $before) {
+              throw 'Edited images must use the next revision and keep the original.'
+            }
+            $entries = $snapshot.Invoke($history, $null)
+            if ($entries.Count -ne 3 -or $number.GetValue($entries[0]) -ne 0 -or
+                $number.GetValue($entries[1]) -ne 1 -or $number.GetValue($entries[2]) -ne 2) {
+              throw 'The original and revisions are out of order.'
+            }
+          }
+          finally {
+            if ($rendered) { $rendered.Dispose() }
+            if ($preview) { $preview.Dispose() }
+            if ($view) { $view.Dispose() }
+            $image.Dispose()
+            $history.Dispose()
+          }
+          $history = $ctor.Invoke([object[]]@($dir, 14, $noop))
+          try {
+            $null = $openFolder.Invoke($history, @($folder))
+            $entries = $snapshot.Invoke($history, $null)
+            if ($entries.Count -ne 3 -or $number.GetValue($entries[0]) -ne 0 -or $number.GetValue($entries[2]) -ne 2) {
+              throw 'Saving an edit in an archived folder must renew retention and preserve revision order after reopening.'
+            }
+          }
+          finally { $history.Dispose() }
       - name: Stage portable package
         shell: powershell
         run: |

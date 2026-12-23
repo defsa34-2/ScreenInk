@@ -104,7 +104,7 @@ namespace ScreenInk
         }
     }
 
-    internal sealed class PreviewViewport : Panel
+    internal class PreviewViewport : Panel
     {
         private Bitmap image;
         private bool fit;
@@ -195,7 +195,7 @@ namespace ScreenInk
                 Math.Max(1,(int)Math.Round(image.Height*ScaleFactor)));
         }
 
-        private Rectangle ImageBounds()
+        protected Rectangle ImageBounds()
         {
             Size size=ScaledSize();
             Point scroll=AutoScrollPosition;
@@ -253,7 +253,7 @@ namespace ScreenInk
         private ListView historyList;
         private CaptureHistoryEntry currentEntry;
         private Button deleteButton;
-        private readonly Button copyButton,saveButton;
+        private readonly Button copyButton,saveButton,editButton;
         private bool synchronizingHistory;
         private readonly Label zoomText=Ui.Text("",10,true);
         private static readonly double[] ZoomLevels={.01,.02,.05,.1,.125,.25,.33,.5,.67,.75,1,1.25,1.5,2,3,4,6,8,12,16,24,32};
@@ -300,7 +300,10 @@ namespace ScreenInk
             copyButton=Ui.Button("コピー",delegate { TryCopy(); });
             saveButton=Ui.Button("名前を付けて保存…",delegate { SaveAs(); });
             copyButton.Enabled=saveButton.Enabled=bmp!=null;
-            var buttons=Ui.Row(copyButton,saveButton,Ui.Button("閉じる",delegate { Close(); },true));
+            editButton=Ui.Button("画像を編集…",EditHistoryImage);
+            editButton.Name="editHistoryImage";
+            editButton.Enabled=currentEntry!=null;
+            var buttons=Ui.Row(copyButton,saveButton,editButton,Ui.Button("閉じる",delegate { Close(); },true));
             bottom.Controls.Add(buttons,0,1); layout.Controls.Add(bottom,0,2); Controls.Add(layout);
             if (scrolling) viewport.FitWidth(); else viewport.Fit();
         }
@@ -328,13 +331,16 @@ namespace ScreenInk
                 HideSelection=false, ShowItemToolTips=true, Dock=DockStyle.Fill, Margin=Padding.Empty,
                 AccessibleName="キャプチャ履歴"
             };
-            historyList.Columns.Add("撮影日時",100);
-            historyList.Columns.Add("画像サイズ",78);
+            historyList.Columns.Add("撮影日時",94);
+            historyList.Columns.Add("画像サイズ",68);
+            historyList.Columns.Add("版",34);
             historyList.RetrieveVirtualItem+=(sender,e)=>
             {
                 if (e.ItemIndex>=historyEntries.Count) { e.Item=new ListViewItem(); return; }
                 var entry=historyEntries[e.ItemIndex];
-                e.Item=new ListViewItem(new[] { entry.CapturedAt.ToString("MM/dd HH:mm:ss"),entry.Size.IsEmpty ? "" : entry.Size.Width+" × "+entry.Size.Height });
+                e.Item=new ListViewItem(new[] { entry.CapturedAt.ToString("MM/dd HH:mm:ss"),
+                    entry.Size.IsEmpty ? "" : entry.Size.Width+" × "+entry.Size.Height,
+                    entry.EditNumber==0 ? "元" : entry.EditNumber.ToString("000") });
                 e.Item.ToolTipText=entry.FilePath;
             };
             historyList.VirtualListSize=historyEntries.Count;
@@ -420,9 +426,24 @@ namespace ScreenInk
                     historyList.EnsureVisible(index);
                 }
                 historyCount.Text="履歴（"+historyEntries.Count+"件）";
-                deleteButton.Enabled=index>=0;
+                deleteButton.Enabled=editButton.Enabled=index>=0;
             }
             finally { synchronizingHistory=false; }
+        }
+
+        private void EditHistoryImage(object sender,EventArgs e)
+        {
+            var source=currentEntry;
+            if (source==null) return;
+            using (var editor=new HistoryImageEditor(bitmap,edited=>history.AddEditedImage(source,edited)))
+            {
+                if (editor.ShowDialog(this)!=DialogResult.OK) return;
+                historyEntries.Clear();
+                historyEntries.AddRange(history.Snapshot());
+                if (SelectHistoryEntry(editor.SavedEntry))
+                    status.Text="編集画像を履歴に保存しました。  "+editor.SavedEntry.Result;
+                RefreshHistoryList();
+            }
         }
 
         private void DeleteSelectedImage(object sender,EventArgs e)

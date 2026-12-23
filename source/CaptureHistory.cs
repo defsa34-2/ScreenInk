@@ -9,8 +9,10 @@ namespace ScreenInk
 {
     internal sealed class CaptureHistoryEntry
     {
+        internal const string TimestampFormat="yyyyMMdd_HHmmss_fff";
         internal string FilePath { get; }
         internal DateTime CapturedAt { get; }
+        internal int EditNumber { get; }
         internal Size Size { get; private set; }
         internal string Result { get; }
         internal bool Scrolling { get; }
@@ -21,8 +23,20 @@ namespace ScreenInk
             FilePath=path; Size=size; Result=result; Scrolling=scrolling; Partial=partial;
             string name=Path.GetFileNameWithoutExtension(path);
             if (name.StartsWith("ScreenInk_",StringComparison.Ordinal)) name=name.Substring(10);
-            CapturedAt=name.Length>=19 && DateTime.TryParseExact(name.Substring(0,19),"yyyyMMdd_HHmmss_fff",
-                CultureInfo.InvariantCulture,DateTimeStyles.None,out var timestamp) ? timestamp : File.GetCreationTime(path);
+            if (name.Length>=19 && DateTime.TryParseExact(name.Substring(0,19),TimestampFormat,
+                CultureInfo.InvariantCulture,DateTimeStyles.None,out var timestamp))
+            {
+                CapturedAt=timestamp;
+                EditNumber=ReadEditNumber(name);
+            }
+            else CapturedAt=File.GetCreationTime(path);
+        }
+
+        internal static int ReadEditNumber(string name)
+        {
+            return name.Length==23 && name[19]=='_' &&
+                int.TryParse(name.Substring(20),NumberStyles.None,CultureInfo.InvariantCulture,out var number)
+                ? number : 0;
         }
 
         internal bool IsMissing()
@@ -61,7 +75,9 @@ namespace ScreenInk
 
         internal CaptureHistoryEntry[] Snapshot()
         {
-            return entries.AsEnumerable().Reverse().OrderByDescending(entry=>entry.CapturedAt).ToArray();
+            return entries.OrderByDescending(entry=>entry.CapturedAt)
+                .ThenBy(entry=>Path.GetDirectoryName(entry.FilePath),StringComparer.OrdinalIgnoreCase)
+                .ThenBy(entry=>entry.EditNumber).ToArray();
         }
 
         internal CaptureHistory(string settingsFolder,int retentionDays,Action<string> log)
@@ -80,11 +96,36 @@ namespace ScreenInk
             string path;
             while (true)
             {
-                path=Path.Combine(session,timestamp.ToString("yyyyMMdd_HHmmss_fff",CultureInfo.InvariantCulture)+".png");
+                path=Path.Combine(session,timestamp.ToString(CaptureHistoryEntry.TimestampFormat,CultureInfo.InvariantCulture)+".png");
                 if (CaptureOutput.TryWriteNewPng(image,path)) break;
                 timestamp=timestamp.AddMilliseconds(1);
             }
-            TryFileAction(()=>File.WriteAllText(Path.Combine(session,WorkName),""));
+            return RecordImage(path,image,result,scrolling,partial);
+        }
+
+        internal CaptureHistoryEntry AddEditedImage(CaptureHistoryEntry source,Bitmap image)
+        {
+            if (!entries.Contains(source) || source.IsMissing())
+                throw new IOException("編集元の画像が履歴にありません。");
+
+            string folder=Path.GetDirectoryName(source.FilePath);
+            ValidateFolder(folder);
+            string stem=source.CapturedAt.ToString(CaptureHistoryEntry.TimestampFormat,CultureInfo.InvariantCulture);
+            int last=Directory.EnumerateFiles(folder,stem+"_*.png")
+                .Select(path=>CaptureHistoryEntry.ReadEditNumber(Path.GetFileNameWithoutExtension(path)))
+                .DefaultIfEmpty().Max();
+            for (int index=last+1;index<=999;index++)
+            {
+                string path=Path.Combine(folder,stem+"_"+index.ToString("000",CultureInfo.InvariantCulture)+".png");
+                if (CaptureOutput.TryWriteNewPng(image,path))
+                    return RecordImage(path,image,Path.GetFileName(path),source.Scrolling,source.Partial);
+            }
+            throw new IOException("この画像の編集版の連番が上限に達しました。");
+        }
+
+        private CaptureHistoryEntry RecordImage(string path,Bitmap image,string result,bool scrolling,bool partial)
+        {
+            TryFileAction(()=>File.WriteAllText(Path.Combine(Path.GetDirectoryName(path),WorkName),""));
             var entry=new CaptureHistoryEntry(path,image.Size,result,scrolling,partial);
             entries.Add(entry);
             if (lastPrunedDay!=DateTime.Today) PruneSessions();
