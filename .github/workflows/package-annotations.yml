@@ -434,12 +434,13 @@ jobs:
             $old = [DateTime]::Today.AddDays(-14)
             $oldPrefix = $old.ToString('yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture)
             $paths = @{}
-            foreach ($index in 1..4) {
+            foreach ($index in 1..5) {
               $folder = [IO.Path]::Combine($root, ('{0}_{1:000}' -f $oldPrefix, $index))
               $png = [IO.Path]::Combine($folder, ('{0}_10000{1}_000.png' -f $oldPrefix, $index))
               [void][IO.Directory]::CreateDirectory($folder)
               $image.Save($png, [Drawing.Imaging.ImageFormat]::Png)
-              [IO.File]::SetLastWriteTime($png, $old)
+              $workDate = if ($index -eq 5) { $old.AddDays(1) } else { $old }
+              [IO.File]::SetLastWriteTime($png, $workDate)
               $paths[$index] = $folder
             }
             $null = $setProtected.Invoke($history, @($paths[2], $true))
@@ -458,15 +459,30 @@ jobs:
             }
             $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
             $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@($null, '', $dir, $history, $false, $null))
-            if ($preview.Controls.Find('addHistoryFolder', $true).Length -ne 1 -or
-                !$formType.GetMethod('SelectHistoryEntry', $flags).Invoke($preview, @($entries[1]))) {
+            $panel = $preview.Controls.Find('historyPanel', $true)[0]
+            foreach ($name in @('manageHistoryFolders', 'openHistoryFolder', 'deleteHistoryImage')) {
+              if ($panel.Controls.Find($name, $true).Length -ne 1) { throw "Missing history panel action: $name" }
+            }
+            $archived = $entries[3]
+            if ([IO.Path]::GetDirectoryName($path.GetValue($archived)) -ne $paths[2] -or
+                !$formType.GetMethod('SelectHistoryEntry', $flags).Invoke($preview, @($archived))) {
               throw 'An archived image could not be previewed.'
             }
+            $toggleFolder = $formType.GetMethod('ToggleHistoryFolder', $flags)
+            $toggleFolder.Invoke($preview, @($paths[2]))
+            $displayed = $formType.GetField('currentEntry', $flags).GetValue($preview)
+            if ($snapshot.Invoke($history, $null).Count -ne 4 -or [object]::ReferenceEquals($displayed, $archived) -or
+                !(Test-Path -LiteralPath $path.GetValue($archived))) {
+              throw 'Removing a folder from the list must preserve files and select a visible image.'
+            }
+            $toggleFolder.Invoke($preview, @($paths[2]))
+            if ($snapshot.Invoke($history, $null).Count -ne 5) { throw 'A removed folder could not be added again.' }
             $null = $setRetention.Invoke($history, @(14))
             if ((Test-Path -LiteralPath $paths[1]) -or !(Test-Path -LiteralPath $paths[2]) -or
                 !(Test-Path -LiteralPath $paths[3]) -or (Test-Path -LiteralPath $paths[4]) -or
-                !(Test-Path -LiteralPath $current) -or $snapshot.Invoke($history, $null).Count -ne 4) {
-              throw 'Cleanup must preserve protected, recently edited and current folders only.'
+                !(Test-Path -LiteralPath $current) -or !(Test-Path -LiteralPath $paths[5]) -or
+                $snapshot.Invoke($history, $null).Count -ne 4) {
+              throw 'Cleanup must preserve protected, recently edited, unexpired and current folders.'
             }
           }
           finally {

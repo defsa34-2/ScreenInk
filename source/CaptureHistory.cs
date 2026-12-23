@@ -116,10 +116,26 @@ namespace ScreenInk
             throw new IOException("本日の履歴フォルダーの連番が上限に達しました。");
         }
 
+        internal bool IsCurrentFolder(string folder)
+        {
+            return session!=null && string.Equals(session,folder,StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal bool IsFolderOpen(string folder)
+        {
+            return openedFolders.Contains(folder);
+        }
+
+        internal void RemoveFolderFromList(string folder)
+        {
+            if (!openedFolders.Remove(folder)) return;
+            entries.RemoveAll(entry=>string.Equals(Path.GetDirectoryName(entry.FilePath),folder,StringComparison.OrdinalIgnoreCase));
+        }
+
         internal void OpenFolder(string folder)
         {
             ValidateFolder(folder);
-            if (folder==session || openedFolders.Contains(folder)) return;
+            if (IsCurrentFolder(folder) || IsFolderOpen(folder)) return;
             var archived=Directory.EnumerateFiles(folder,"*.png")
                 .Where(IsPng)
                 .Where(path=>(File.GetAttributes(path)&FileAttributes.ReparsePoint)==0)
@@ -214,8 +230,7 @@ namespace ScreenInk
                             (!IsPng(path) && Path.GetFileName(path)!=LockName && Path.GetFileName(path)!=WorkName) ||
                             (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)) return;
                         Directory.Delete(folder,true);
-                        entries.RemoveAll(entry=>Path.GetDirectoryName(entry.FilePath)==folder);
-                        openedFolders.Remove(folder);
+                        RemoveFolderFromList(folder);
                     });
                 }
             });

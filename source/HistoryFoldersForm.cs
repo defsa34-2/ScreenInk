@@ -10,7 +10,7 @@ namespace ScreenInk
     {
         private readonly CaptureHistory history;
         private readonly ListView folders;
-        private readonly Button keep,open;
+        private readonly Button keep,toggleFolder;
 
         internal string SelectedFolder
         {
@@ -22,7 +22,7 @@ namespace ScreenInk
             this.history=history;
             Text="ScreenInk  |  履歴フォルダー";
             Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi; StartPosition=FormStartPosition.CenterParent;
-            ClientSize=new Size(590,360); MinimumSize=new Size(490,250); ShowInTaskbar=false;
+            ClientSize=new Size(610,360); MinimumSize=new Size(560,250); ShowInTaskbar=false;
             var layout=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1,RowCount=2, Padding=new Padding(12) };
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -31,22 +31,25 @@ namespace ScreenInk
             folders.Columns.Add("フォルダー",225);
             folders.Columns.Add("最終作業日",135);
             folders.Columns.Add("自動削除",100);
+            folders.Columns.Add("履歴一覧",100);
             foreach (var folder in history.ListFolders().Select(path=>new { Path=path, LastWork=history.GetLastWorkDate(path) })
                 .OrderByDescending(folder=>folder.LastWork).ThenByDescending(folder=>folder.Path,StringComparer.OrdinalIgnoreCase))
             {
                 folders.Items.Add(new ListViewItem(new[] { Path.GetFileName(folder.Path),
-                    folder.LastWork.ToString("yyyy/MM/dd HH:mm"), ProtectionText(history.IsProtected(folder.Path)) }) { Tag=folder.Path });
+                    folder.LastWork.ToString("yyyy/MM/dd HH:mm"), ProtectionText(history.IsProtected(folder.Path)),
+                    history.IsCurrentFolder(folder.Path) ? "今回分" : history.IsFolderOpen(folder.Path) ? "追加済み" : "" })
+                    { Tag=folder.Path });
             }
             keep=Ui.Button("自動削除しない",ToggleProtection);
-            open=Ui.Button("一覧に追加",AddSelected,true);
+            toggleFolder=Ui.Button("一覧に追加",ToggleSelectedFolder,true);
             var close=Ui.Button("閉じる",delegate { Close(); });
             close.DialogResult=DialogResult.Cancel;
-            CancelButton=close; AcceptButton=open;
+            CancelButton=close; AcceptButton=toggleFolder;
             folders.SelectedIndexChanged+=delegate { UpdateButtons(); };
-            folders.DoubleClick+=AddSelected;
+            folders.DoubleClick+=ToggleSelectedFolder;
             UpdateButtons();
             layout.Controls.Add(folders,0,0);
-            layout.Controls.Add(Ui.Row(keep,open,close),0,1);
+            layout.Controls.Add(Ui.Row(keep,toggleFolder,close),0,1);
             Controls.Add(layout);
         }
 
@@ -58,7 +61,9 @@ namespace ScreenInk
         private void UpdateButtons()
         {
             string path=SelectedFolder;
-            keep.Enabled=open.Enabled=path!=null;
+            keep.Enabled=path!=null;
+            toggleFolder.Enabled=path!=null && !history.IsCurrentFolder(path);
+            toggleFolder.Text=path!=null && history.IsFolderOpen(path) ? "一覧から外す" : "一覧に追加";
             keep.Text=path!=null && history.IsProtected(path) ? "自動削除の対象に戻す" : "自動削除しない";
         }
 
@@ -80,9 +85,9 @@ namespace ScreenInk
             }
         }
 
-        private void AddSelected(object sender,EventArgs e)
+        private void ToggleSelectedFolder(object sender,EventArgs e)
         {
-            if (SelectedFolder!=null) DialogResult=DialogResult.OK;
+            if (toggleFolder.Enabled) DialogResult=DialogResult.OK;
         }
     }
 }

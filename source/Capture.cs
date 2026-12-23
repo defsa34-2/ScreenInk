@@ -297,30 +297,31 @@ namespace ScreenInk
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             status=new Label { AutoEllipsis=true, Text=bmp==null ? "撮影するか、過去のフォルダーを追加してください。" : result, Dock=DockStyle.Fill,Height=24,ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft };
             bottom.Controls.Add(status,0,0);
-            var openFolder=Ui.Button("履歴フォルダーを開く",OpenHistoryFolder);
-            openFolder.Name="openHistoryFolder";
-            deleteButton=Ui.Button("選択画像を削除…",DeleteSelectedImage);
-            deleteButton.Name="deleteHistoryImage";
-            deleteButton.Enabled=currentEntry!=null;
             copyButton=Ui.Button("コピー",delegate { TryCopy(); });
             saveButton=Ui.Button("名前を付けて保存…",delegate { SaveAs(); });
             copyButton.Enabled=saveButton.Enabled=bmp!=null;
-            var buttons=Ui.Row(copyButton,saveButton,deleteButton,openFolder,
-                Ui.Button("閉じる",delegate { Close(); },true));
+            var buttons=Ui.Row(copyButton,saveButton,Ui.Button("閉じる",delegate { Close(); },true));
             bottom.Controls.Add(buttons,0,1); layout.Controls.Add(bottom,0,2); Controls.Add(layout);
             if (scrolling) viewport.FitWidth(); else viewport.Fit();
         }
         private Control BuildHistoryList()
         {
-            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=3,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(8,0,6,0) };
+            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=4,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(8,0,6,0) };
+            panel.Name="historyPanel";
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             historyCount.Text="履歴（"+historyEntries.Count+"件）";
             panel.Controls.Add(historyCount,0,0);
-            var addFolder=Ui.Button("履歴フォルダーを追加…",AddHistoryFolder);
-            addFolder.Name="addHistoryFolder";
-            panel.Controls.Add(addFolder,0,1);
+            var manageFolder=Ui.Button("履歴フォルダーを管理…",ManageHistoryFolders);
+            manageFolder.Name="manageHistoryFolders";
+            var openFolder=Ui.Button("エクスプローラーで開く",OpenHistoryFolder);
+            openFolder.Name="openHistoryFolder";
+            var folderButtons=Ui.Row(manageFolder,openFolder);
+            folderButtons.FlowDirection=FlowDirection.TopDown;
+            folderButtons.WrapContents=false;
+            panel.Controls.Add(folderButtons,0,1);
             historyList=new ListView
             {
                 View=View.Details, VirtualMode=true, FullRowSelect=true, MultiSelect=false,
@@ -352,27 +353,44 @@ namespace ScreenInk
             };
             Shown+=delegate { RefreshHistoryList(); };
             panel.Controls.Add(historyList,0,2);
+            deleteButton=Ui.Button("選択画像を削除…",DeleteSelectedImage);
+            deleteButton.Name="deleteHistoryImage";
+            deleteButton.Enabled=currentEntry!=null;
+            panel.Controls.Add(deleteButton,0,3);
             return panel;
         }
 
-        private void AddHistoryFolder(object sender,EventArgs e)
+        private void ManageHistoryFolders(object sender,EventArgs e)
         {
             try
             {
                 using (var dialog=new HistoryFoldersForm(history))
                 {
-                    if (dialog.ShowDialog(this)!=DialogResult.OK) return;
-                    history.OpenFolder(dialog.SelectedFolder);
+                    if (dialog.ShowDialog(this)==DialogResult.OK)
+                        ToggleHistoryFolder(dialog.SelectedFolder);
                 }
-                historyEntries.Clear();
-                historyEntries.AddRange(history.Snapshot());
-                if (currentEntry==null && historyEntries.Count>0) ShowNeighbor(0);
-                else RefreshHistoryList();
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                ShowError("履歴フォルダーを追加できませんでした。\n"+ex.Message);
+                ShowError("履歴フォルダーを変更できませんでした。\n"+ex.Message);
             }
+        }
+
+        private void ToggleHistoryFolder(string folder)
+        {
+            int previousIndex=historyEntries.IndexOf(currentEntry);
+            if (history.IsFolderOpen(folder)) history.RemoveFolderFromList(folder);
+            else history.OpenFolder(folder);
+
+            historyEntries.Clear();
+            historyEntries.AddRange(history.Snapshot());
+            if (currentEntry!=null && !historyEntries.Contains(currentEntry))
+            {
+                currentEntry=null;
+                ShowNeighbor(Math.Max(0,previousIndex));
+            }
+            else if (bitmap==null && historyEntries.Count>0) ShowNeighbor(0);
+            else RefreshHistoryList();
         }
 
         private void SelectHistoryIndex(int index)
