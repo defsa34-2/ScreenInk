@@ -153,6 +153,7 @@ namespace ScreenInk
 
         private void UpdateFit()
         {
+            if (image==null) return;
             if (fitWidth)
             {
                 int width=Math.Max(1,Width);
@@ -177,6 +178,7 @@ namespace ScreenInk
 
         private Size ScaledSize()
         {
+            if (image==null) return Size.Empty;
             return new Size(Math.Max(1,(int)Math.Round(image.Width*ScaleFactor)),
                 Math.Max(1,(int)Math.Round(image.Height*ScaleFactor)));
         }
@@ -210,6 +212,7 @@ namespace ScreenInk
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
+            if (image==null) return;
             var destination=ImageBounds();
             if (ScaleFactor==1)
             {
@@ -238,10 +241,12 @@ namespace ScreenInk
         private ListView historyList;
         private CaptureHistoryEntry currentEntry;
         private Button deleteButton;
+        private readonly Button copyButton,saveButton;
         private bool synchronizingHistory;
         private readonly Label zoomText=Ui.Text("",10,true);
         private static readonly double[] ZoomLevels={.01,.02,.05,.1,.125,.25,.33,.5,.67,.75,1,1.25,1.5,2,3,4,6,8,12,16,24,32};
         private readonly Label status;
+        private readonly FlowLayoutPanel header;
         private readonly string folder;
         internal PreviewForm(Bitmap bmp,string result,string folder,CaptureHistory history,bool scrolling=false,
             CaptureHistoryEntry selectedEntry=null)
@@ -263,49 +268,51 @@ namespace ScreenInk
                 smaller.Enabled=scale>ZoomLevels[0]+0.00001;
                 larger.Enabled=scale<ZoomLevels[ZoomLevels.Length-1]-0.00001;
             };
-            dimensions.Text=bmp.Width+" × "+bmp.Height+" px";
+            dimensions.Text=bmp==null ? "" : bmp.Width+" × "+bmp.Height+" px";
             fitWidthButton=Ui.Button("幅に合わせる",delegate { viewport.FitWidth(); });
             fitWidthButton.Visible=scrolling;
-            var header=Ui.Row(dimensions,Ui.Button("100%表示",delegate { viewport.SetScale(1); }),
+            header=Ui.Row(dimensions,Ui.Button("100%表示",delegate { viewport.SetScale(1); }),
                 Ui.Button("ウィンドウに合わせる",delegate { viewport.Fit(); }),fitWidthButton,smaller,larger,zoomText);
             header.Padding=new Padding(14,6,10,4); layout.Controls.Add(header,0,0);
-            if (historyEntries.Count!=0)
-            {
-                var body=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty };
-                body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,214));
-                body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-                body.Controls.Add(BuildHistoryList(),0,0);
-                body.Controls.Add(viewport,1,0);
-                layout.Controls.Add(body,0,1);
-            }
-            else layout.Controls.Add(viewport,0,1);
+            header.Enabled=bmp!=null;
+            var body=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty };
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,214));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            body.Controls.Add(BuildHistoryList(),0,0);
+            body.Controls.Add(viewport,1,0);
+            layout.Controls.Add(body,0,1);
             var bottom=new TableLayoutPanel { Dock=DockStyle.Fill,AutoSize=true,Padding=new Padding(12,4,10,4),ColumnCount=1,RowCount=2 };
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            status=new Label { AutoEllipsis=true, Text=result, Dock=DockStyle.Fill,Height=24,ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft };
+            status=new Label { AutoEllipsis=true, Text=bmp==null ? "撮影するか、過去のフォルダーを追加してください。" : result, Dock=DockStyle.Fill,Height=24,ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft };
             bottom.Controls.Add(status,0,0);
             var openFolder=Ui.Button("履歴フォルダーを開く",OpenHistoryFolder);
             openFolder.Name="openHistoryFolder";
             deleteButton=Ui.Button("選択画像を削除…",DeleteSelectedImage);
             deleteButton.Name="deleteHistoryImage";
-            deleteButton.Visible=historyEntries.Count!=0;
             deleteButton.Enabled=currentEntry!=null;
-            var buttons=Ui.Row(Ui.Button("コピー",delegate { TryCopy(); }),
-                Ui.Button("名前を付けて保存…",delegate { SaveAs(); }),deleteButton,openFolder,
+            copyButton=Ui.Button("コピー",delegate { TryCopy(); });
+            saveButton=Ui.Button("名前を付けて保存…",delegate { SaveAs(); });
+            copyButton.Enabled=saveButton.Enabled=bmp!=null;
+            var buttons=Ui.Row(copyButton,saveButton,deleteButton,openFolder,
                 Ui.Button("閉じる",delegate { Close(); },true));
             bottom.Controls.Add(buttons,0,1); layout.Controls.Add(bottom,0,2); Controls.Add(layout);
             if (scrolling) viewport.FitWidth(); else viewport.Fit();
         }
         private Control BuildHistoryList()
         {
-            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=2,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(8,0,6,0) };
+            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=3,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(8,0,6,0) };
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             historyCount.Text="履歴（"+historyEntries.Count+"件）";
             panel.Controls.Add(historyCount,0,0);
+            var addFolder=Ui.Button("履歴フォルダーを追加…",AddHistoryFolder);
+            addFolder.Name="addHistoryFolder";
+            panel.Controls.Add(addFolder,0,1);
             historyList=new ListView
             {
                 View=View.Details, VirtualMode=true, FullRowSelect=true, MultiSelect=false,
-                HideSelection=false, Dock=DockStyle.Fill, Margin=Padding.Empty,
+                HideSelection=false, ShowItemToolTips=true, Dock=DockStyle.Fill, Margin=Padding.Empty,
                 AccessibleName="キャプチャ履歴"
             };
             historyList.Columns.Add("撮影日時",100);
@@ -314,7 +321,8 @@ namespace ScreenInk
             {
                 if (e.ItemIndex>=historyEntries.Count) { e.Item=new ListViewItem(); return; }
                 var entry=historyEntries[e.ItemIndex];
-                e.Item=new ListViewItem(new[] { entry.CapturedAt.ToString("MM/dd HH:mm:ss"),entry.Size.Width+" × "+entry.Size.Height });
+                e.Item=new ListViewItem(new[] { entry.CapturedAt.ToString("MM/dd HH:mm:ss"),entry.Size.IsEmpty ? "" : entry.Size.Width+" × "+entry.Size.Height });
+                e.Item.ToolTipText=entry.FilePath;
             };
             historyList.VirtualListSize=historyEntries.Count;
             historyList.SelectedIndexChanged+=delegate
@@ -331,8 +339,28 @@ namespace ScreenInk
                     SelectHistoryIndex(item.Index);
             };
             Shown+=delegate { RefreshHistoryList(); };
-            panel.Controls.Add(historyList,0,1);
+            panel.Controls.Add(historyList,0,2);
             return panel;
+        }
+
+        private void AddHistoryFolder(object sender,EventArgs e)
+        {
+            try
+            {
+                using (var dialog=new HistoryFoldersForm(history))
+                {
+                    if (dialog.ShowDialog(this)!=DialogResult.OK) return;
+                    history.OpenFolder(dialog.SelectedFolder);
+                }
+                historyEntries.Clear();
+                historyEntries.AddRange(history.Snapshot());
+                if (currentEntry==null && historyEntries.Count>0) ShowNeighbor(0);
+                else RefreshHistoryList();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                ShowError("履歴フォルダーを追加できませんでした。\n"+ex.Message);
+            }
         }
 
         private void SelectHistoryIndex(int index)
@@ -370,7 +398,7 @@ namespace ScreenInk
         private void DeleteSelectedImage(object sender,EventArgs e)
         {
             if (currentEntry==null) return;
-            if (MessageBox.Show(this,"選択した画像を履歴と一時フォルダーから削除しますか？",
+            if (MessageBox.Show(this,"選択した画像ファイルを履歴フォルダーから削除しますか？",
                 "ScreenInk",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)
                 return;
 
@@ -406,7 +434,14 @@ namespace ScreenInk
                 }
                 if (historyEntries.Count==count) break;
             }
-            Close();
+            bitmap?.Dispose();
+            bitmap=null;
+            currentEntry=null;
+            viewport.SetImage(null);
+            dimensions.Text="";
+            status.Text="表示できる画像がありません。";
+            header.Enabled=copyButton.Enabled=saveButton.Enabled=false;
+            RefreshHistoryList();
         }
 
         private bool SelectHistoryEntry(CaptureHistoryEntry entry)
@@ -431,7 +466,8 @@ namespace ScreenInk
             bitmap=next;
             currentEntry=entry;
             viewport.SetImage(bitmap);
-            previous.Dispose();
+            previous?.Dispose();
+            header.Enabled=copyButton.Enabled=saveButton.Enabled=true;
             dimensions.Text=entry.Size.Width+" × "+entry.Size.Height+" px";
             fitWidthButton.Visible=entry.Scrolling || viewport.FitsWidth;
             status.Text=entry.CapturedAt.ToString("yyyy/MM/dd HH:mm:ss")+"  /  "+entry.Result;
@@ -490,7 +526,7 @@ namespace ScreenInk
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if (disposing) bitmap.Dispose();
+            if (disposing) bitmap?.Dispose();
         }
     }
 }

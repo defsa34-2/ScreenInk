@@ -2,7 +2,7 @@ name: Package ScreenInk for Windows
 
 on:
   push:
-    branches: [main, screenink-drawing, screenink-shortcuts, screenink-mouse-menu, screenink-shortcut-preview, screenink-capture-history, screenink-history-delete]
+    branches: [main, screenink-drawing, screenink-shortcuts, screenink-mouse-menu, screenink-shortcut-preview, screenink-capture-history, screenink-history-delete, 20261223_capture-history-management]
   workflow_dispatch:
 
 permissions:
@@ -300,21 +300,21 @@ jobs:
           $snapshot = $type.GetMethod('Snapshot', $flags)
           $dir = [IO.Path]::Combine($env:RUNNER_TEMP, ('screenink-history-' + [Guid]::NewGuid().ToString('N')))
           $root = [IO.Path]::Combine($dir, 'CaptureHistory')
-          $orphan = [IO.Path]::Combine($root, ('session-' + [Guid]::NewGuid().ToString('N')))
-          [void][IO.Directory]::CreateDirectory($orphan)
-          [IO.File]::WriteAllText([IO.Path]::Combine($orphan, 'session.lock'), '')
           $ctor = $type.GetConstructors($flags)[0]
           $noop = [Action[string]]{ param($message) }
           $history = $ctor.Invoke([object[]]@($dir, 0, $noop))
           $image = [Drawing.Bitmap]::new(32, 24)
           $preview = $null
           try {
-            if (Test-Path -LiteralPath $orphan) { throw 'Startup orphan cleanup failed.' }
             $first = $add.Invoke($history, @($image, 'first', $false, $false))
             $entryType = $first.GetType()
             $path = $entryType.GetProperty('FilePath', $flags)
             $firstFile = $path.GetValue($first)
-            $other = $ctor.Invoke([object[]]@($dir, 0, $noop))
+            $liveFolder = [IO.Path]::GetDirectoryName($firstFile)
+            $past = [DateTime]::Today.AddDays(-2)
+            [IO.File]::SetLastWriteTime($firstFile, $past)
+            [IO.File]::SetLastWriteTime((Join-Path $liveFolder 'last-work'), $past)
+            $other = $ctor.Invoke([object[]]@($dir, 1, $noop))
             try {
               if (!(Test-Path -LiteralPath $firstFile)) { throw 'Cleanup removed a live session.' }
             }
@@ -384,65 +384,92 @@ jobs:
             $image.Dispose()
             $history.Dispose()
           }
-          if (Get-ChildItem $root -Directory) { throw 'Shutdown did not clean up the history session.' }
-      - name: Check archived capture generations
+          if (!(Test-Path -LiteralPath $path.GetValue($second))) { throw 'Zero days must preserve captures on exit.' }
+      - name: Check archived capture folders and retention
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          Add-Type -AssemblyName System.Drawing
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
           $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path 'source/bin/Release/ScreenInk.exe').Path)
           $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
           $type = $assembly.GetType('ScreenInk.CaptureHistory', $true)
           $ctor = $type.GetConstructors($flags)[0]
           $add = $type.GetMethod('Add', $flags)
           $snapshot = $type.GetMethod('Snapshot', $flags)
-          $dir = [IO.Path]::Combine($env:RUNNER_TEMP, ('screenink-archive-' + [Guid]::NewGuid().ToString('N')))
-          $paths = [Collections.Generic.List[string]]::new()
+          $setRetention = $type.GetMethod('SetRetentionDays', $flags)
+          $setProtected = $type.GetMethod('SetProtected', $flags)
+          $getLastWork = $type.GetMethod('GetLastWorkDate', $flags)
+          $openFolder = $type.GetMethod('OpenFolder', $flags)
+          $dir = Join-Path $env:RUNNER_TEMP ('screenink-archive-' + [Guid]::NewGuid().ToString('N'))
+          $root = Join-Path $dir 'CaptureHistory'
           $image = [Drawing.Bitmap]::new(32, 24)
           $noop = [Action[string]]{ param($message) }
+          $history = $ctor.Invoke([object[]]@($dir, 0, $noop))
+          $preview = $null
           try {
-            foreach ($i in 1..4) {
-              $history = $ctor.Invoke([object[]]@($dir, 3, $noop))
-              try {
-                $previous = $snapshot.Invoke($history, $null)
-                if ($previous.Count -ne 0) { throw 'A prior session appeared in the current preview history.' }
-                foreach ($previousPath in $paths) {
-                  if (!(Test-Path -LiteralPath $previousPath)) { throw 'A prior session was deleted before a new capture.' }
-                }
-                $entry = $add.Invoke($history, @($image, 'capture', $true, $false))
-                $path = $entry.GetType().GetProperty('FilePath', $flags)
-                $paths.Add($path.GetValue($entry))
-                if ($i -eq 4 -and ((Test-Path -LiteralPath $paths[0]) -or
-                    $snapshot.Invoke($history, $null).Count -ne 1)) {
-                  throw 'The fourth session did not prune only the oldest.'
-                }
-              }
-              finally { $history.Dispose() }
-              if (!(Test-Path -LiteralPath $paths[$i-1])) { throw 'A retained session was deleted on exit.' }
-              [IO.Directory]::SetCreationTimeUtc([IO.Path]::GetDirectoryName($paths[$i-1]), [DateTime]::UtcNow.AddDays($i-5))
-            }
-
-            $history = $ctor.Invoke([object[]]@($dir, 3, $noop))
+            $entry = $add.Invoke($history, @($image, 'today', $false, $false))
+            $path = $entry.GetType().GetProperty('FilePath', $flags)
+            $current = [IO.Path]::GetDirectoryName($path.GetValue($entry))
+            $today = [DateTime]::Today.ToString('yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture)
+            if ([IO.Path]::GetFileName($current) -ne ($today + '_001')) { throw 'Unexpected folder name.' }
+            $other = $ctor.Invoke([object[]]@($dir, 0, $noop))
             try {
-              if ($snapshot.Invoke($history, $null).Count -ne 0) { throw 'Archived PNGs must stay out of preview history.' }
-              foreach ($index in 1..3) {
-                if (!(Test-Path -LiteralPath $paths[$index])) { throw 'A retained PNG was missing after restart.' }
-              }
-              $bitmap = [Drawing.Bitmap]::new([string]$paths[1])
-              try { if ($bitmap.Width -ne 32) { throw 'An archived capture could not be reopened.' } }
-              finally { $bitmap.Dispose() }
+              $otherEntry = $add.Invoke($other, @($image, 'today', $false, $false))
+              $next = [IO.Path]::GetDirectoryName($path.GetValue($otherEntry))
+              if ([IO.Path]::GetFileName($next) -ne ($today + '_002')) { throw 'Daily numbering did not advance.' }
             }
-            finally { $history.Dispose() }
+            finally { $other.Dispose() }
 
-            $history = $ctor.Invoke([object[]]@($dir, 0, $noop))
-            try {
-              if ($snapshot.Invoke($history, $null).Count -ne 0 -or (Get-ChildItem (Join-Path $dir 'CaptureHistory') -Directory)) {
-                throw 'Zero generations did not remove old sessions at startup.'
-              }
+            $old = [DateTime]::Today.AddDays(-14)
+            $oldPrefix = $old.ToString('yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture)
+            $paths = @{}
+            foreach ($index in 1..4) {
+              $folder = Join-Path $root ('{0}_{1:000}' -f $oldPrefix, $index)
+              $png = Join-Path $folder ('ScreenInk_{0}_10000{1}_000_000001.png' -f $oldPrefix, $index)
+              [void][IO.Directory]::CreateDirectory($folder)
+              $image.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+              [IO.File]::SetLastWriteTime($png, $old)
+              $paths[$index] = $folder
             }
-            finally { $history.Dispose() }
+            $null = $setProtected.Invoke($history, @($paths[2], $true))
+            $null = $setProtected.Invoke($history, @($paths[4], $true))
+            $null = $setProtected.Invoke($history, @($paths[4], $false))
+            $edited = Join-Path $paths[3] ('ScreenInk_{0}_100003_000_000001_01.png' -f $oldPrefix)
+            $image.Save($edited, [Drawing.Imaging.ImageFormat]::Png)
+            $null = $openFolder.Invoke($history, @($paths[1]))
+            $null = $openFolder.Invoke($history, @($paths[2]))
+            $null = $openFolder.Invoke($history, @($paths[2]))
+            $null = $openFolder.Invoke($history, @($paths[3]))
+            $entries = $snapshot.Invoke($history, $null)
+            if ($entries.Count -ne 5 -or ![object]::ReferenceEquals($entries[0], $entry) -or
+                $getLastWork.Invoke($history, @($paths[1])) -ne $old) {
+              throw 'Archived images must be added once and browsing must not change expiration.'
+            }
+            $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
+            $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@($null, '', $dir, $history, $false, $null))
+            if ($preview.Controls.Find('addHistoryFolder', $true).Length -ne 1 -or
+                !$formType.GetMethod('SelectHistoryEntry', $flags).Invoke($preview, @($entries[1]))) {
+              throw 'An archived image could not be previewed.'
+            }
+            $null = $setRetention.Invoke($history, @(14))
+            if ((Test-Path -LiteralPath $paths[1]) -or !(Test-Path -LiteralPath $paths[2]) -or
+                !(Test-Path -LiteralPath $paths[3]) -or (Test-Path -LiteralPath $paths[4]) -or
+                !(Test-Path -LiteralPath $current) -or $snapshot.Invoke($history, $null).Count -ne 4) {
+              throw 'Cleanup must preserve protected, recently edited and current folders only.'
+            }
           }
-          finally { $image.Dispose() }
+          finally {
+            if ($preview) { $preview.Dispose() }
+            $history.Dispose()
+            $image.Dispose()
+          }
+          $history = $ctor.Invoke([object[]]@($dir, 14, $noop))
+          try {
+            if ($snapshot.Invoke($history, $null).Count -ne 0 -or !(Test-Path -LiteralPath $paths[2])) {
+              throw 'Protection must persist after restart and prior folders must open on demand.'
+            }
+          }
+          finally { $history.Dispose() }
       - name: Stage portable package
         shell: powershell
         run: |

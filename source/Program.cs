@@ -87,7 +87,7 @@ namespace ScreenInk
         internal TrayApp(Store store,Settings settings)
         {
             this.store=store; this.settings=settings;
-            history=new CaptureHistory(store.DirectoryPath,settings.CaptureHistoryGenerations,store.Log);
+            history=new CaptureHistory(store.DirectoryPath,settings.CaptureHistoryRetentionDays,store.Log);
             overlay=new Overlay(settings);
             overlay.Selected+=RegionSelected; overlay.Cancelled+=CancelTool;
             overlay.ScrollTargetSelected+=StartScrollCapture;
@@ -207,7 +207,7 @@ namespace ScreenInk
             cancelScroll.Visible=scrollCapture!=null || selectingScroll;
             commands[Command.Capture].Text="キャプチャ（"+Settings.CaptureLabels[(int)settings.CaptureMode]+"）";
             captureModes.Enabled=editor==null && !busy;
-            historyMenu.Enabled=editor==null && !busy && history.Count>0;
+            historyMenu.Enabled=editor==null && !busy;
             autoPreviewMenu.Enabled=editor==null && !busy;
             autoPreviewMenu.Checked=settings.Preview;
             for (int index=0;index<captureModes.DropDownItems.Count;index++)
@@ -537,7 +537,7 @@ namespace ScreenInk
             try { store.Save(candidate); }
             catch { if (changed.Length>0) hotkeys.Register(settings.Shortcuts); throw; }
             settings=candidate; overlay.Settings=settings; overlay.UpdatePen();
-            history.SetGenerations(settings.CaptureHistoryGenerations);
+            history.SetRetentionDays(settings.CaptureHistoryRetentionDays);
             hotkeys.MouseDiagnosticsEnabled=store.Logging;
             store.Log("設定保存");
             TraceMenu("診断有効 マウス監視="+hotkeys.MouseMenuRegistered);
@@ -617,7 +617,7 @@ namespace ScreenInk
 
         private void OpenHistory()
         {
-            if (exiting || busy || editor!=null || history.Count==0) return;
+            if (exiting || busy || editor!=null) return;
             if (preview!=null) { preview.Activate(); return; }
 
             Bitmap image=null;
@@ -632,6 +632,9 @@ namespace ScreenInk
                     ShowPreview(entry.Partial);
                     return;
                 }
+                preview=new PreviewForm(null,"",settings.Folder,history);
+                overlay.HideLayer();
+                ShowPreview(false);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
                 ex is ArgumentException || ex is System.Runtime.InteropServices.ExternalException || ex is OutOfMemoryException)

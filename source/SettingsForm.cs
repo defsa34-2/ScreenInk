@@ -170,10 +170,10 @@ namespace ScreenInk
                 using (var d=new FolderBrowserDialog { SelectedPath=folder.Text,Description="キャプチャした PNG の保存先" })
                     if (d.ShowDialog(this)==DialogResult.OK) folder.Text=d.SelectedPath;
             })));
-            Add(p,Label("テンポラリ画像保持世代"));
-            var sessions=new NumericUpDown { Minimum=0,Maximum=int.MaxValue,Value=draft.CaptureHistoryGenerations,Width=100 };
-            sessions.ValueChanged+=delegate { draft.CaptureHistoryGenerations=(int)sessions.Value; };
-            Add(p,Ui.Row(sessions,Ui.Text("世代（0で終了時に削除。現行セッションを含む）",9)));
+            Add(p,Label("履歴フォルダーの保持日数"));
+            var retentionDays=new NumericUpDown { Minimum=0,Maximum=int.MaxValue,Value=draft.CaptureHistoryRetentionDays,Width=100 };
+            retentionDays.ValueChanged+=delegate { draft.CaptureHistoryRetentionDays=(int)retentionDays.Value; };
+            Add(p,Ui.Row(retentionDays,Ui.Text("日（0で自動削除なし）",9)));
             Add(p,Label("スクロール撮影の照合誤差（%）"));
             var tolerance=new NumericUpDown { Minimum=0, Maximum=40, Value=draft.ScrollTolerance, Width=70 };
             tolerance.ValueChanged+=delegate { draft.ScrollTolerance=(int)tolerance.Value; };

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -10,7 +11,7 @@ namespace ScreenInk
     {
         internal string FilePath { get; }
         internal DateTime CapturedAt { get; }
-        internal Size Size { get; }
+        internal Size Size { get; private set; }
         internal string Result { get; }
         internal bool Scrolling { get; }
         internal bool Partial { get; }
@@ -18,7 +19,10 @@ namespace ScreenInk
         internal CaptureHistoryEntry(string path,Size size,string result,bool scrolling,bool partial)
         {
             FilePath=path; Size=size; Result=result; Scrolling=scrolling; Partial=partial;
-            CapturedAt=File.GetCreationTime(path);
+            string name=Path.GetFileNameWithoutExtension(path);
+            if (name.StartsWith("ScreenInk_",StringComparison.Ordinal)) name=name.Substring(10);
+            CapturedAt=name.Length>=19 && DateTime.TryParseExact(name.Substring(0,19),"yyyyMMdd_HHmmss_fff",
+                CultureInfo.InvariantCulture,DateTimeStyles.None,out var timestamp) ? timestamp : File.GetCreationTime(path);
         }
 
         internal bool IsMissing()
@@ -34,57 +38,128 @@ namespace ScreenInk
         {
             using (var stream=File.OpenRead(FilePath))
             using (var image=new Bitmap(stream))
+            {
+                Size=image.Size;
                 return image.Clone(new Rectangle(Point.Empty,image.Size),image.PixelFormat);
+            }
         }
     }
 
     internal sealed class CaptureHistory : IDisposable
     {
-        private const string LockName="session.lock";
+        private const string LockName="session.lock", WorkName="last-work", KeepName="keep";
         private readonly string root;
         private readonly Action<string> log;
-        private readonly LinkedList<CaptureHistoryEntry> entries=new LinkedList<CaptureHistoryEntry>();
+        private readonly List<CaptureHistoryEntry> entries=new List<CaptureHistoryEntry>();
+        private readonly HashSet<string> openedFolders=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private string session;
         private FileStream sessionLock;
-        private int generations;
+        private int retentionDays;
+        private DateTime lastPrunedDay;
 
         internal string RootDirectory { get { return root; } }
-        internal int Count { get { return entries.Count; } }
-        internal CaptureHistoryEntry[] Snapshot() { return entries.ToArray(); }
 
-        internal CaptureHistory(string settingsFolder,int generations,Action<string> log)
+        internal CaptureHistoryEntry[] Snapshot()
+        {
+            return entries.AsEnumerable().Reverse().OrderByDescending(entry=>entry.CapturedAt).ToArray();
+        }
+
+        internal CaptureHistory(string settingsFolder,int retentionDays,Action<string> log)
         {
             root=Path.Combine(settingsFolder,"CaptureHistory");
-            this.generations=generations;
+            this.retentionDays=retentionDays;
             this.log=log;
             PruneSessions();
         }
 
         internal CaptureHistoryEntry Add(Bitmap image,string result,bool scrolling,bool partial)
         {
-            if (sessionLock==null)
-            {
-                string folder=Path.Combine(root,"session-"+Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(folder);
-                try
-                {
-                    sessionLock=new FileStream(Path.Combine(folder,LockName),FileMode.CreateNew,FileAccess.Write,FileShare.None);
-                    session=folder;
-                }
-                catch
-                {
-                    TryFileAction(()=>Directory.Delete(folder,true));
-                    throw;
-                }
-            }
+            if (sessionLock==null) StartSession();
 
-            bool first=entries.Count==0;
             string path=Path.Combine(session,CaptureOutput.NewName());
             CaptureOutput.WritePng(image,path);
+            TryFileAction(()=>File.WriteAllText(Path.Combine(session,WorkName),""));
             var entry=new CaptureHistoryEntry(path,image.Size,result,scrolling,partial);
-            entries.AddFirst(entry);
-            if (first && generations>0) PruneSessions();
+            entries.Add(entry);
+            if (lastPrunedDay!=DateTime.Today) PruneSessions();
             return entry;
+        }
+
+        private void StartSession()
+        {
+            Directory.CreateDirectory(root);
+            string prefix=DateTime.Today.ToString("yyyyMMdd",CultureInfo.InvariantCulture)+"_";
+            int last=Directory.EnumerateDirectories(root,prefix+"*").Select(Path.GetFileName)
+                .Where(name=>name.Length==12 && name.StartsWith(prefix,StringComparison.Ordinal))
+                .Select(name=>int.TryParse(name.Substring(9),NumberStyles.None,CultureInfo.InvariantCulture,out var value)
+                    ? value : 0).DefaultIfEmpty().Max();
+            for (int index=last+1;index<=999;index++)
+            {
+                string folder=Path.Combine(root,prefix+index.ToString("000",CultureInfo.InvariantCulture));
+                if (Directory.Exists(folder)) continue;
+                Directory.CreateDirectory(folder);
+                string marker=Path.Combine(folder,LockName);
+                try
+                {
+                    sessionLock=new FileStream(marker,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                    session=folder;
+                    return;
+                }
+                catch (IOException) when (File.Exists(marker)) { }
+            }
+            throw new IOException("本日の履歴フォルダーの連番が上限に達しました。");
+        }
+
+        internal void OpenFolder(string folder)
+        {
+            ValidateFolder(folder);
+            if (folder==session || openedFolders.Contains(folder)) return;
+            var archived=Directory.EnumerateFiles(folder,"*.png")
+                .Where(IsPng)
+                .Where(path=>(File.GetAttributes(path)&FileAttributes.ReparsePoint)==0)
+                .OrderByDescending(path=>path,StringComparer.OrdinalIgnoreCase)
+                .Select(path=>new CaptureHistoryEntry(path,Size.Empty,Path.GetFileName(path),false,false)).ToArray();
+            entries.AddRange(archived);
+            openedFolders.Add(folder);
+        }
+
+        internal string[] ListFolders()
+        {
+            return Directory.Exists(root)
+                ? Directory.EnumerateDirectories(root).Where(IsSessionDirectory).ToArray()
+                : Array.Empty<string>();
+        }
+
+        internal DateTime GetLastWorkDate(string folder)
+        {
+            var files=Directory.EnumerateFiles(folder,"*.png").Where(IsPng)
+                .Select(File.GetLastWriteTime);
+            string marker=Path.Combine(folder,WorkName);
+            if (File.Exists(marker)) files=files.Concat(new[] { File.GetLastWriteTime(marker) });
+            return files.DefaultIfEmpty(Directory.GetCreationTime(folder)).Max();
+        }
+
+        internal bool IsProtected(string folder)
+        {
+            return File.Exists(Path.Combine(folder,KeepName));
+        }
+
+        internal void SetProtected(string folder,bool keep)
+        {
+            ValidateFolder(folder);
+            string marker=Path.Combine(folder,KeepName);
+            if (keep)
+            {
+                using (File.Open(marker,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) { }
+            }
+            else File.Delete(marker);
+        }
+
+        private void ValidateFolder(string folder)
+        {
+            if (!string.Equals(Path.GetDirectoryName(folder),root,StringComparison.OrdinalIgnoreCase) ||
+                !IsSessionDirectory(folder))
+                throw new IOException("ScreenInkの履歴フォルダーを選択してください。");
         }
 
         internal bool TryLoad(CaptureHistoryEntry entry,out Bitmap image)
@@ -105,74 +180,91 @@ namespace ScreenInk
             entries.Remove(entry);
         }
 
-        internal void SetGenerations(int value)
+        internal void SetRetentionDays(int value)
         {
-            if (generations==value) return;
-            generations=value;
+            if (retentionDays==value) return;
+            retentionDays=value;
             PruneSessions();
         }
 
         private void PruneSessions()
         {
-            if (!Directory.Exists(root)) return;
+            DateTime today=DateTime.Today;
+            lastPrunedDay=today;
+            if (retentionDays==0) return;
             TryFileAction(delegate
             {
-                int keep=Math.Max(0,generations-(session==null ? 0 : 1));
-                var older=Directory.EnumerateDirectories(root,"session-*")
-                    .Where(folder=>folder!=session && IsSessionDirectory(folder))
-                    .OrderByDescending(Directory.GetCreationTimeUtc)
-                    .ThenByDescending(folder=>folder,StringComparer.Ordinal)
-                    .Skip(keep).ToArray();
-                foreach (string folder in older)
+                foreach (string folder in ListFolders())
+                {
+                    if (folder==session) continue;
                     TryFileAction(delegate
                     {
-                        if (IsInactiveSession(folder)) Directory.Delete(folder,true);
+                        if (IsProtected(folder) || (today-GetLastWorkDate(folder).Date).Days<retentionDays ||
+                            !IsInactiveSession(folder)) return;
+
+                        // Leave unrelated files and subdirectories alone.
+                        string[] files=Directory.GetFiles(folder);
+                        if (Directory.GetDirectories(folder).Length!=0 || files.Any(path=>
+                            (!IsPng(path) && Path.GetFileName(path)!=LockName && Path.GetFileName(path)!=WorkName) ||
+                            (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)) return;
+                        Directory.Delete(folder,true);
+                        entries.RemoveAll(entry=>Path.GetDirectoryName(entry.FilePath)==folder);
+                        openedFolders.Remove(folder);
                     });
+                }
             });
+        }
+
+        private static bool IsPng(string path)
+        {
+            return string.Equals(Path.GetExtension(path),".png",StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool IsSessionDirectory(string folder)
         {
             string name=Path.GetFileName(folder);
-            return name.StartsWith("session-",StringComparison.Ordinal) &&
-                Guid.TryParseExact(name.Substring(8),"N",out _) &&
-                (File.GetAttributes(folder)&FileAttributes.ReparsePoint)==0;
+            bool dated=name.Length==12 && name[8]=='_' &&
+                DateTime.TryParseExact(name.Substring(0,8),"yyyyMMdd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _) &&
+                int.TryParse(name.Substring(9),NumberStyles.None,CultureInfo.InvariantCulture,out var index) && index>0;
+            return dated && (File.GetAttributes(folder)&FileAttributes.ReparsePoint)==0;
         }
 
         private static bool IsInactiveSession(string folder)
         {
             string marker=Path.Combine(folder,LockName);
-            if (!File.Exists(marker))
-                return Directory.GetCreationTimeUtc(folder)<=DateTime.UtcNow.AddDays(-1);
-
+            if (!File.Exists(marker)) return true;
             try
             {
                 using (File.Open(marker,FileMode.Open,FileAccess.ReadWrite,FileShare.None)) { }
                 return true;
             }
-            catch (IOException) { return false; } // A live instance may still own the session.
+            catch (IOException) { return false; }
         }
 
         private void TryFileAction(Action action)
         {
             try { action(); }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            { log("キャプチャ履歴の一時フォルダーを処理できませんでした。 "+ex.Message); }
-        }
-
-        private void CloseSession(bool delete)
-        {
-            sessionLock?.Dispose();
-            sessionLock=null;
-            string folder=session;
-            session=null;
-            if (delete && folder!=null) TryFileAction(()=>Directory.Delete(folder,true));
+            { log("キャプチャ履歴フォルダーを処理できませんでした。 "+ex.Message); }
         }
 
         public void Dispose()
         {
-            CloseSession(generations==0 || entries.Count==0);
+            sessionLock?.Dispose();
+            sessionLock=null;
+            if (session!=null)
+            {
+                TryFileAction(delegate
+                {
+                    if (!IsProtected(session) && !Directory.EnumerateFiles(session,"*.png").Any() &&
+                        Directory.GetFileSystemEntries(session).All(path=>
+                            Path.GetFileName(path)==LockName || Path.GetFileName(path)==WorkName))
+                        Directory.Delete(session,true);
+                });
+            }
+            session=null;
             entries.Clear();
+            openedFolders.Clear();
         }
     }
 }
