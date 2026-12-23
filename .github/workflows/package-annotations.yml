@@ -400,8 +400,8 @@ jobs:
           $setProtected = $type.GetMethod('SetProtected', $flags)
           $getLastWork = $type.GetMethod('GetLastWorkDate', $flags)
           $openFolder = $type.GetMethod('OpenFolder', $flags)
-          $dir = Join-Path $env:RUNNER_TEMP ('screenink-archive-' + [Guid]::NewGuid().ToString('N'))
-          $root = Join-Path $dir 'CaptureHistory'
+          $dir = [IO.Path]::Combine($env:RUNNER_TEMP, ('screenink-archive-' + [Guid]::NewGuid().ToString('N')))
+          $root = [IO.Path]::Combine($dir, 'CaptureHistory')
           $image = [Drawing.Bitmap]::new(32, 24)
           $noop = [Action[string]]{ param($message) }
           $history = $ctor.Invoke([object[]]@($dir, 0, $noop))
@@ -424,8 +424,8 @@ jobs:
             $oldPrefix = $old.ToString('yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture)
             $paths = @{}
             foreach ($index in 1..4) {
-              $folder = Join-Path $root ('{0}_{1:000}' -f $oldPrefix, $index)
-              $png = Join-Path $folder ('ScreenInk_{0}_10000{1}_000_000001.png' -f $oldPrefix, $index)
+              $folder = [IO.Path]::Combine($root, ('{0}_{1:000}' -f $oldPrefix, $index))
+              $png = [IO.Path]::Combine($folder, ('ScreenInk_{0}_10000{1}_000_000001.png' -f $oldPrefix, $index))
               [void][IO.Directory]::CreateDirectory($folder)
               $image.Save($png, [Drawing.Imaging.ImageFormat]::Png)
               [IO.File]::SetLastWriteTime($png, $old)
@@ -434,7 +434,7 @@ jobs:
             $null = $setProtected.Invoke($history, @($paths[2], $true))
             $null = $setProtected.Invoke($history, @($paths[4], $true))
             $null = $setProtected.Invoke($history, @($paths[4], $false))
-            $edited = Join-Path $paths[3] ('ScreenInk_{0}_100003_000_000001_01.png' -f $oldPrefix)
+            $edited = [IO.Path]::Combine($paths[3], ('ScreenInk_{0}_100003_000_000001_01.png' -f $oldPrefix))
             $image.Save($edited, [Drawing.Imaging.ImageFormat]::Png)
             $null = $openFolder.Invoke($history, @($paths[1]))
             $null = $openFolder.Invoke($history, @($paths[2]))
