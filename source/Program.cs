@@ -80,6 +80,7 @@ namespace ScreenInk
         private bool drawing,laser,busy,exiting,disposed;
         private SettingsForm editor;
         private PreviewForm preview;
+        private Size? previewSize;
         private ScrollCapture scrollCapture;
         private bool selectingScroll;
         private Rectangle scrollArea;
@@ -648,9 +649,17 @@ namespace ScreenInk
         private void ShowPreview(bool partial)
         {
             hotkeys.SetEscape(false);
-            if (partial) preview.Text="ScreenInk  |  途中までのスクロール撮影";
-            preview.FormClosed+=delegate { preview=null; RestoreMode(); };
-            preview.Show(); preview.Activate();
+            var window=preview;
+            if (previewSize.HasValue) window.Size=previewSize.Value;
+            if (partial) window.Text="ScreenInk  |  途中までのスクロール撮影";
+            window.FormClosed+=delegate
+            {
+                Size size=window.WindowState==FormWindowState.Normal ? window.Size : window.RestoreBounds.Size;
+                if (size.Width>0 && size.Height>0) previewSize=size;
+                preview=null;
+                RestoreMode();
+            };
+            window.Show(); window.Activate();
         }
 
         protected override void ExitThreadCore()

@@ -286,6 +286,20 @@ jobs:
             foreach ($entry in @((-join ([char[]](0x30de,0x30a6,0x30b9,0x76e3,0x8996))), (-join ([char[]](0x53f3,0x30dc,0x30bf,0x30f3,0x20,0x44,0x6f,0x77,0x6e))), 'Opening', 'Opened', (-join ([char[]](0x30e1,0x30cb,0x30e5,0x30fc,0x5916))), 'Esc ', 'Closing', 'Closed', 'mode=Draw', 'button=Left')) {
               if (!$log.Contains($entry)) { throw "Missing diagnostic entry: $entry" }
             }
+
+            $previewField = $appType.GetField('preview', $flags)
+            $historyMenu.PerformClick()
+            $firstPreview = $previewField.GetValue($app)
+            if (!$firstPreview.Visible) { throw 'The history preview did not open.' }
+            $firstPreview.Size = [Drawing.Size]::new(($firstPreview.Width - 60), ($firstPreview.Height - 40))
+            $resized = $firstPreview.Size
+            $firstPreview.Close()
+            $historyMenu.PerformClick()
+            $reopened = $previewField.GetValue($app)
+            if (!$reopened.Visible -or [object]::ReferenceEquals($firstPreview, $reopened) -or $reopened.Size -ne $resized) {
+              throw 'Reopening the preview did not restore its last size.'
+            }
+            $reopened.Close()
           }
           finally { $app.Dispose() }
       - name: Check current capture history, preview and cleanup
