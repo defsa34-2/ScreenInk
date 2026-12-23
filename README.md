@@ -2,7 +2,7 @@
 
 Windows の画面を操作しながら、その場に半透明の線を書き込めるトレイ常駐アプリです。必要なタイミングで、線を含む画像を取得できます。
 
-現在のバージョンは **1.4.0** です。Windows用ZIPは [ScreenInk-v1.4.0-windows.zip](dist/ScreenInk-v1.4.0-windows.zip) から取得できます。
+現在のバージョンは **1.4.1** です。Windows用ZIPは [ScreenInk-v1.4.1-windows.zip](dist/ScreenInk-v1.4.1-windows.zip) から取得できます。
 
 ## はじめに
 
