@@ -15,6 +15,7 @@ namespace ScreenInk
         internal bool FollowWindow { get; set; }
         internal bool InkVisible { get; set; }=true;
         internal Settings Settings;
+        internal PenShape Shape { get; set; }
         internal event Action<Rectangle,IntPtr> Selected;
         internal event Action<Point> ScrollTargetSelected;
         internal event Action Cancelled;
@@ -268,7 +269,7 @@ namespace ScreenInk
                         if (Mode==ToolMode.Draw)
                         {
                             UpdateWindowInk();
-                            active=FollowWindow ? windowInk.Start(p,Settings) : ink.Start(p,Settings);
+                            active=FollowWindow ? windowInk.Start(p,Settings,Shape) : ink.Start(p,Settings,Shape);
                             if (active==null) return;
                             Damage(FollowWindow ? windowInk.ToScreen(active.Bounds) : active.Bounds);
                         }

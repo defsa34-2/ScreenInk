@@ -254,6 +254,15 @@ jobs:
             if (!$currentSettings.GetValue($app).Preview -or !$autoPreview.Checked) {
               throw 'The menu did not turn auto-preview back on.'
             }
+            $shapeMenu = $appType.GetField('shapeMenu', $flags).GetValue($app)
+            if ($shapeMenu.DropDownItems.Count -ne 3 -or !$shapeMenu.DropDownItems[0].Checked) {
+              throw 'Desktop drawing must offer freehand, ellipse and rectangle with freehand selected initially.'
+            }
+            $shapeMenu.DropDownItems[2].PerformClick()
+            $appType.GetMethod('UpdateMenu', $flags).Invoke($app, $null)
+            if (!$shapeMenu.DropDownItems[2].Checked -or $overlayType.GetProperty('Shape', $flags).GetValue($overlay).ToString() -ne 'Rectangle') {
+              throw 'Selecting a desktop shape did not update the overlay.'
+            }
             $palette = $currentSettings.GetValue($app)
             $palette.Colors = [string[]]@('#FF455E', '#FFD23F', '#24CF9A', '#4599FF', '#FFFFFF')
             $palette.ColorIndex = 0
@@ -359,7 +368,7 @@ jobs:
               throw 'The preview must offer a button for the capture history root.'
             }
             $viewport = $formType.GetField('viewport', $flags).GetValue($preview)
-            $viewportType = $viewport.GetType()
+            $viewportType = $viewport.GetType().BaseType
             $viewportType.GetMethod('SetScale', $flags).Invoke($viewport, @([double]2.0))
             if (!$formType.GetMethod('SelectHistoryEntry', $flags).Invoke($preview, @($second))) {
               throw 'The preview could not load a retained capture.'
@@ -522,7 +531,6 @@ jobs:
           $ctor = $historyType.GetConstructors($flags)[0]
           $openFolder = $historyType.GetMethod('OpenFolder', $flags)
           $snapshot = $historyType.GetMethod('Snapshot', $flags)
-          $addEdit = $historyType.GetMethod('AddEditedImage', $flags)
           $dir = [IO.Path]::Combine($env:RUNNER_TEMP, ('screenink-edit-' + [Guid]::NewGuid().ToString('N')))
           $old = [DateTime]::Today.AddDays(-20)
           $stem = $old.ToString('yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture) + '_103001_200'
@@ -549,36 +557,98 @@ jobs:
             $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($original))
             $previewType = $assembly.GetType('ScreenInk.PreviewForm', $true)
             $preview = $previewType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), '', $dir, $history, $false, $entry))
-            $editButton = $preview.Controls.Find('editHistoryImage', $true)
-            if ($editButton.Length -ne 1 -or !$editButton[0].Enabled) { throw 'The history preview has no edit action.' }
-
-            $viewType = $assembly.GetType('ScreenInk.OutlineViewport', $true)
-            $view = $viewType.GetConstructors($flags)[0].Invoke(@($image))
-            $view.Size = [Drawing.Size]::new(200, 200)
-            $viewType.BaseType.GetMethod('Fit', $flags).Invoke($view, $null)
+            $preview.Show()
+            $settings = $assembly.GetType('ScreenInk.Settings', $true).GetMethod('Defaults').Invoke($null, $null)
+            $settings.Colors = [string[]]@('#FF0000', '#4060FF')
+            $settings.Widths = [int[]]@(3, 4)
+            $settings.Opacity = 95
+            $shapeType = $assembly.GetType('ScreenInk.PenShape', $true)
+            $previewType.GetMethod('ConfigurePen', $flags).Invoke($preview, @($settings, [Enum]::Parse($shapeType, 'Rectangle')))
+            $mode = $preview.Controls.Find('previewPenMode', $true)[0]
+            $save = $preview.Controls.Find('saveHistoryEdits', $true)[0]
+            $view = $previewType.GetField('viewport', $flags).GetValue($preview)
+            $viewType = $view.GetType()
+            $boundsMethod = $viewType.BaseType.GetMethod('ImageBounds', $flags)
             $down = $viewType.GetMethod('OnMouseDown', $flags)
+            $move = $viewType.GetMethod('OnMouseMove', $flags)
             $up = $viewType.GetMethod('OnMouseUp', $flags)
             $render = $viewType.GetMethod('RenderEditedImage', $flags)
+            $hasEdits = $viewType.GetProperty('HasEdits', $flags)
             $left = [Windows.Forms.MouseButtons]::Left
-            $down.Invoke($view, @([Windows.Forms.MouseEventArgs]::new($left, 1, 140, 100, 0)))
-            $up.Invoke($view, @([Windows.Forms.MouseEventArgs]::new($left, 1, 20, 20, 0)))
-            $viewType.GetProperty('UseEllipse', $flags).SetValue($view, $true)
-            $down.Invoke($view, @([Windows.Forms.MouseEventArgs]::new($left, 1, 60, 130, 0)))
-            $up.Invoke($view, @([Windows.Forms.MouseEventArgs]::new($left, 1, 160, 180, 0)))
+            $point = {
+              param($x, $y)
+              $bounds = $boundsMethod.Invoke($view, $null)
+              [Windows.Forms.MouseEventArgs]::new($left, 1, ($bounds.Left + [int]($bounds.Width*$x/100)),
+                ($bounds.Top + [int]($bounds.Height*$y/100)), 0)
+            }
+            $draw = {
+              param($x1,$y1,$x2,$y2)
+              $down.Invoke($view, @((& $point $x1 $y1)))
+              $move.Invoke($view, @((& $point $x2 $y2)))
+              $up.Invoke($view, @((& $point $x2 $y2)))
+            }
+            & $draw 70 50 10 10
+            if ($hasEdits.GetValue($view) -or $save.Enabled) { throw 'Pen mode must start off.' }
+            $mode.Checked = $true
+            & $draw -5 20 50 30
+            if ($hasEdits.GetValue($view)) { throw 'Drawing started outside the image.' }
+            & $draw 70 50 10 10
+            $shape = $viewType.GetProperty('Shape', $flags)
+            $shape.SetValue($view, [Enum]::Parse($shapeType, 'Ellipse'))
+            & $draw 30 65 80 90
             $rendered = $render.Invoke($view, $null)
             if ($rendered.Width -ne 100 -or $rendered.Height -ne 100 -or
-                $rendered.GetPixel(30,10).G -gt 32 -or $rendered.GetPixel(55,65).G -gt 32 -or
+                $rendered.GetPixel(30,10).G -gt 45 -or $rendered.GetPixel(55,65).G -gt 45 -or
                 $rendered.GetPixel(55,75).G -ne 255 -or $image.GetPixel(30,10).G -ne 255) {
               throw 'Scaled outlines did not render at original resolution, or changed the source.'
             }
-            $one = $addEdit.Invoke($history, @($entry, $rendered))
             $viewType.GetMethod('Undo', $flags).Invoke($view, $null)
             $rendered.Dispose()
             $rendered = $render.Invoke($view, $null)
-            if ($rendered.GetPixel(55,65).G -ne 255 -or $rendered.GetPixel(30,10).G -gt 32) {
-              throw 'Undo must remove only the most recent outline.'
+            if ($rendered.GetPixel(55,65).G -ne 255 -or $rendered.GetPixel(30,10).G -gt 45) {
+              throw 'Undo must remove only the most recent stroke.'
             }
-            $two = $addEdit.Invoke($history, @($one, $rendered))
+            $save.PerformClick()
+            $current = $previewType.GetField('currentEntry', $flags)
+            $one = $current.GetValue($preview)
+            if (!$mode.Checked -or $hasEdits.GetValue($view) -or $save.Enabled) {
+              throw 'Explicit save must select the saved image and keep pen mode ready.'
+            }
+            $shape.SetValue($view, [Enum]::Parse($shapeType, 'Freehand'))
+            & $draw 10 55 60 55
+            $rendered.Dispose()
+            $rendered = $render.Invoke($view, $null)
+            if ($rendered.GetPixel(35,55).G -gt 45) { throw 'Preview freehand did not draw.' }
+            $script:editChoice = [Windows.Forms.DialogResult]::Yes
+            $timer = [Windows.Forms.Timer]::new()
+            $timer.Interval = 100
+            $timer.add_Tick({
+              foreach ($form in [Windows.Forms.Application]::OpenForms) {
+                if ($form.GetType().Name -eq 'PendingPreviewEditsDialog') {
+                  $form.DialogResult = $script:editChoice
+                  break
+                }
+              }
+            })
+            try {
+              $timer.Start()
+              $previewType.GetMethod('SelectHistoryIndex', $flags).Invoke($preview, @(0))
+              $two = $snapshot.Invoke($history, $null)[2]
+              if (![object]::ReferenceEquals($current.GetValue($preview), $entry) -or !$mode.Checked -or
+                  $shape.GetValue($view).ToString() -ne 'Freehand' -or $hasEdits.GetValue($view)) {
+                throw 'Saving while switching must open the requested image with the chosen pen still active.'
+              }
+              & $draw 20 30 60 30
+              $script:editChoice = [Windows.Forms.DialogResult]::Cancel
+              $preview.Close()
+              if (!$preview.Visible -or !$hasEdits.GetValue($view)) { throw 'Cancel did not keep the unsaved preview.' }
+              $script:editChoice = [Windows.Forms.DialogResult]::No
+              $preview.Close()
+              if (!$preview.IsDisposed -or $snapshot.Invoke($history, $null).Count -ne 3) {
+                throw 'Discard did not close the preview without creating a revision.'
+              }
+            }
+            finally { $timer.Dispose() }
             if ([IO.Path]::GetFileName($path.GetValue($one)) -ne ($stem + '_001.png') -or
                 [IO.Path]::GetFileName($path.GetValue($two)) -ne ($stem + '_002.png') -or
                 [Convert]::ToBase64String([IO.File]::ReadAllBytes($original)) -ne $before) {
@@ -593,7 +663,6 @@ jobs:
           finally {
             if ($rendered) { $rendered.Dispose() }
             if ($preview) { $preview.Dispose() }
-            if ($view) { $view.Dispose() }
             $image.Dispose()
             $history.Dispose()
           }

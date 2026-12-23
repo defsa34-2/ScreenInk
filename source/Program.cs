@@ -60,6 +60,7 @@ namespace ScreenInk
         private const int ColorsPerGroup=12;
         private readonly ToolStripMenuItem inkScope=new ToolStripMenuItem();
         private readonly ToolStripMenuItem penMenu=new ToolStripMenuItem("ペン");
+        private readonly ToolStripMenuItem shapeMenu=new ToolStripMenuItem("図形");
         private readonly ToolStripMenuItem colorMenu=new ToolStripMenuItem("ペン色");
         private readonly List<ToolStripMenuItem> colorChoices=new List<ToolStripMenuItem>();
         private string[] displayedColors=Array.Empty<string>();
@@ -108,6 +109,12 @@ namespace ScreenInk
             ((ToolStripDropDownMenu)colorMenu.DropDown).ShowCheckMargin=true;
             penMenu.DropDownItems.Add(colorMenu);
             Add(Command.Width,penMenu.DropDownItems);
+            for (int index=0;index<Ink.ShapeNames.Length;index++)
+            {
+                var shape=(PenShape)index;
+                shapeMenu.DropDownItems.Add(Ink.ShapeNames[index],null,delegate { overlay.Shape=shape; });
+            }
+            penMenu.DropDownItems.Add(shapeMenu);
             menu.Items.Add(penMenu);
             menu.Items.Add(new ToolStripSeparator());
             Add(Command.ToggleInk); Add(Command.Undo); Add(Command.Clear);
@@ -216,6 +223,9 @@ namespace ScreenInk
             keyStatus.Visible=hotkeys.Failures.Count>0;
             penMenu.Enabled=!busy && editor==null;
             UpdatePenPalette();
+            for (int index=0;index<shapeMenu.DropDownItems.Count;index++)
+                ((ToolStripMenuItem)shapeMenu.DropDownItems[index]).Checked=index==(int)overlay.Shape;
+            shapeMenu.Text="図形（"+Ink.ShapeNames[(int)overlay.Shape]+"）";
             commands[Command.Width].Text="次の線幅   "+settings.Width+" px";
         }
         private void UpdatePenPalette()
@@ -382,6 +392,7 @@ namespace ScreenInk
             {
                 if (!preview.Enabled) return;
                 preview.Close();
+                if (preview!=null) return;
             }
             selectingScroll=false;
             store.Log("操作 "+cmd);
@@ -650,6 +661,7 @@ namespace ScreenInk
         {
             hotkeys.SetEscape(false);
             var window=preview;
+            window.ConfigurePen(settings,overlay.Shape);
             if (previewSize.HasValue) window.Size=previewSize.Value;
             if (partial) window.Text="ScreenInk  |  途中までのスクロール撮影";
             window.FormClosed+=delegate
@@ -664,7 +676,13 @@ namespace ScreenInk
 
         protected override void ExitThreadCore()
         {
-            exiting=true; captureDelay.Stop(); CancelScroll(); editor?.Close(); preview?.Close(); base.ExitThreadCore();
+            if (preview!=null)
+            {
+                if (!preview.Enabled) return;
+                preview.Close();
+                if (preview!=null) return;
+            }
+            exiting=true; captureDelay.Stop(); CancelScroll(); editor?.Close(); base.ExitThreadCore();
         }
         protected override void Dispose(bool disposing)
         {

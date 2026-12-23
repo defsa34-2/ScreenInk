@@ -48,7 +48,7 @@ namespace ScreenInk
             return Bounds.IsEmpty ? previous : Rectangle.Union(previous,Bounds);
         }
 
-        internal Stroke Start(Point p,Settings settings)
+        internal Stroke Start(Point p,Settings settings,PenShape shape)
         {
             if (!Bounds.Contains(p)) return null;
             if (!entries.TryGetValue(Window,out Entry entry))
@@ -57,7 +57,7 @@ namespace ScreenInk
                 if (entry.Thread==0) return null;
                 entries.Add(Window,entry);
             }
-            return entry.Ink.Start(ToLocal(p),settings);
+            return entry.Ink.Start(ToLocal(p),settings,shape);
         }
 
         internal Point ToLocal(Point p) { return new Point(p.X-Bounds.Left,p.Y-Bounds.Top); }

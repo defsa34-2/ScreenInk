@@ -107,6 +107,7 @@ namespace ScreenInk
     internal class PreviewViewport : Panel
     {
         private Bitmap image;
+        protected Bitmap Image { get { return image; } }
         private bool fit;
         private bool fitWidth;
         internal double ScaleFactor { get; private set; } = 1;
@@ -244,7 +245,7 @@ namespace ScreenInk
     internal sealed class PreviewForm : Form
     {
         private Bitmap bitmap;
-        private readonly PreviewViewport viewport;
+        private readonly PreviewInkViewport viewport;
         private readonly Label dimensions=Ui.Text("",10);
         private readonly Button fitWidthButton;
         private readonly CaptureHistory history;
@@ -253,7 +254,11 @@ namespace ScreenInk
         private ListView historyList;
         private CaptureHistoryEntry currentEntry;
         private Button deleteButton;
-        private readonly Button copyButton,saveButton,editButton;
+        private readonly Button copyButton,saveButton,saveEditsButton,undoButton;
+        private readonly CheckBox penMode;
+        private readonly FlowLayoutPanel penToolbar;
+        private readonly ComboBox shapeChoice,colorChoice,widthChoice;
+        private Settings penSettings;
         private bool synchronizingHistory;
         private readonly Label zoomText=Ui.Text("",10,true);
         private static readonly double[] ZoomLevels={.01,.02,.05,.1,.125,.25,.33,.5,.67,.75,1,1.25,1.5,2,3,4,6,8,12,16,24,32};
@@ -267,10 +272,11 @@ namespace ScreenInk
             historyEntries=new List<CaptureHistoryEntry>(history.Snapshot());
             Text="ScreenInk  |  プレビュー"; Icon=Ui.AppIcon(); Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi;
             StartPosition=FormStartPosition.CenterScreen; ClientSize=new Size(800,540); MinimumSize=new Size(500,360);
-            var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Margin=Padding.Empty,BackColor=Ui.Paper };
+            var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Margin=Padding.Empty,BackColor=Ui.Paper };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Percent,100)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            viewport=new PreviewViewport(bitmap) { Dock=DockStyle.Fill, Margin=Padding.Empty };
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,100)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            viewport=new PreviewInkViewport(bitmap) { Dock=DockStyle.Fill, Margin=Padding.Empty };
             var smaller=Ui.Button("縮小",delegate { StepZoom(false); });
             var larger=Ui.Button("拡大",delegate { StepZoom(true); });
             viewport.ScaleChanged+=delegate
@@ -287,12 +293,41 @@ namespace ScreenInk
                 Ui.Button("ウィンドウに合わせる",delegate { viewport.Fit(); }),fitWidthButton,smaller,larger,zoomText);
             header.Padding=new Padding(14,6,10,4); layout.Controls.Add(header,0,0);
             header.Enabled=bmp!=null;
+
+            penMode=new CheckBox { Text="ペンモード",Appearance=Appearance.Button,AutoSize=true,
+                Name="previewPenMode", Padding=new Padding(5,1,5,1),Anchor=AnchorStyles.Left };
+            penMode.CheckedChanged+=delegate { UpdatePenToolbar(); };
+            shapeChoice=PenChoice("図形",124);
+            shapeChoice.Items.AddRange(Ink.ShapeNames);
+            shapeChoice.SelectedIndexChanged+=delegate { viewport.Shape=(PenShape)shapeChoice.SelectedIndex; };
+            colorChoice=PenChoice("色",112);
+            colorChoice.DrawMode=DrawMode.OwnerDrawFixed;
+            colorChoice.DrawItem+=DrawPenColor;
+            colorChoice.SelectedIndexChanged+=delegate
+            {
+                if (colorChoice.SelectedIndex>=0) penSettings.ColorIndex=colorChoice.SelectedIndex;
+            };
+            widthChoice=PenChoice("太さ",72);
+            widthChoice.SelectedIndexChanged+=delegate
+            {
+                if (widthChoice.SelectedIndex>=0) penSettings.WidthIndex=widthChoice.SelectedIndex;
+            };
+            undoButton=Ui.Button("元に戻す",delegate { viewport.Undo(); });
+            saveEditsButton=Ui.Button("編集を保存",delegate { SaveEdits(); },true);
+            saveEditsButton.Name="saveHistoryEdits";
+            penToolbar=Ui.Row(penMode,shapeChoice,Ui.Text("色",9),colorChoice,Ui.Text("太さ",9),widthChoice,undoButton,saveEditsButton);
+            penToolbar.Padding=new Padding(14,0,10,4);
+            layout.Controls.Add(penToolbar,0,1);
+            viewport.EditsChanged+=UpdatePenToolbar;
+            ConfigurePen(Settings.Defaults(),PenShape.Freehand);
+            UpdatePenToolbar();
+
             var body=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty };
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,214));
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             body.Controls.Add(BuildHistoryList(),0,0);
             body.Controls.Add(viewport,1,0);
-            layout.Controls.Add(body,0,1);
+            layout.Controls.Add(body,0,2);
             var bottom=new TableLayoutPanel { Dock=DockStyle.Fill,AutoSize=true,Padding=new Padding(12,4,10,4),ColumnCount=1,RowCount=2 };
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             status=new Label { AutoEllipsis=true, Text=bmp==null ? "撮影するか、過去のフォルダーを追加してください。" : result, Dock=DockStyle.Fill,Height=24,ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft };
@@ -300,13 +335,50 @@ namespace ScreenInk
             copyButton=Ui.Button("コピー",delegate { TryCopy(); });
             saveButton=Ui.Button("名前を付けて保存…",delegate { SaveAs(); });
             copyButton.Enabled=saveButton.Enabled=bmp!=null;
-            editButton=Ui.Button("画像を編集…",EditHistoryImage);
-            editButton.Name="editHistoryImage";
-            editButton.Enabled=currentEntry!=null;
-            var buttons=Ui.Row(copyButton,saveButton,editButton,Ui.Button("閉じる",delegate { Close(); },true));
-            bottom.Controls.Add(buttons,0,1); layout.Controls.Add(bottom,0,2); Controls.Add(layout);
+            var buttons=Ui.Row(copyButton,saveButton,Ui.Button("閉じる",delegate { Close(); },true));
+            bottom.Controls.Add(buttons,0,1); layout.Controls.Add(bottom,0,3); Controls.Add(layout);
             if (scrolling) viewport.FitWidth(); else viewport.Fit();
         }
+        private static ComboBox PenChoice(string label,int width)
+        {
+            return new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList, Width=width,
+                Anchor=AnchorStyles.Left,AccessibleName=label };
+        }
+
+        internal void ConfigurePen(Settings settings,PenShape shape)
+        {
+            penSettings=settings.Copy();
+            viewport.PenSettings=penSettings;
+            shapeChoice.SelectedIndex=(int)shape;
+            colorChoice.Items.Clear();
+            colorChoice.Items.AddRange(penSettings.Colors);
+            colorChoice.SelectedIndex=settings.ColorIndex;
+            widthChoice.Items.Clear();
+            foreach (int width in penSettings.Widths) widthChoice.Items.Add(width+" px");
+            widthChoice.SelectedIndex=settings.WidthIndex;
+        }
+
+        private void DrawPenColor(object sender,DrawItemEventArgs e)
+        {
+            e.DrawBackground();
+            if (e.Index<0) return;
+            string label=(string)colorChoice.Items[e.Index];
+            var swatch=new Rectangle(e.Bounds.Left+3,e.Bounds.Top+3,13,Math.Max(1,e.Bounds.Height-7));
+            using (var brush=new SolidBrush(ColorTranslator.FromHtml(label))) e.Graphics.FillRectangle(brush,swatch);
+            e.Graphics.DrawRectangle(Pens.DimGray,swatch);
+            var textBounds=Rectangle.FromLTRB(swatch.Right+5,e.Bounds.Top,e.Bounds.Right,e.Bounds.Bottom);
+            TextRenderer.DrawText(e.Graphics,label,e.Font,textBounds,e.ForeColor,TextFormatFlags.VerticalCenter);
+            e.DrawFocusRectangle();
+        }
+
+        private void UpdatePenToolbar()
+        {
+            bool canEdit=currentEntry!=null;
+            penToolbar.Enabled=canEdit;
+            viewport.PenEnabled=canEdit && penMode.Checked;
+            undoButton.Enabled=saveEditsButton.Enabled=canEdit && viewport.HasEdits;
+        }
+
         private Control BuildHistoryList()
         {
             var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=4,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(8,0,6,0) };
@@ -385,7 +457,12 @@ namespace ScreenInk
         private void ToggleHistoryFolder(string folder)
         {
             int previousIndex=historyEntries.IndexOf(currentEntry);
-            if (history.IsFolderOpen(folder)) history.RemoveFolderFromList(folder);
+            if (history.IsFolderOpen(folder))
+            {
+                if (currentEntry!=null && string.Equals(Path.GetDirectoryName(currentEntry.FilePath),folder,
+                    StringComparison.OrdinalIgnoreCase) && !ResolveEdits()) return;
+                history.RemoveFolderFromList(folder);
+            }
             else history.OpenFolder(folder);
 
             historyEntries.Clear();
@@ -403,6 +480,7 @@ namespace ScreenInk
         {
             var selected=historyEntries[index];
             if (selected==currentEntry && !selected.IsMissing()) return;
+            if (!ResolveEdits()) { RefreshHistoryList(); return; }
             if (!SelectHistoryEntry(selected) && selected==currentEntry && !historyEntries.Contains(selected))
             {
                 currentEntry=null;
@@ -426,34 +504,61 @@ namespace ScreenInk
                     historyList.EnsureVisible(index);
                 }
                 historyCount.Text="履歴（"+historyEntries.Count+"件）";
-                deleteButton.Enabled=editButton.Enabled=index>=0;
+                deleteButton.Enabled=index>=0;
+                UpdatePenToolbar();
             }
             finally { synchronizingHistory=false; }
         }
 
-        private void EditHistoryImage(object sender,EventArgs e)
+        private bool SaveEdits()
         {
-            var source=currentEntry;
-            if (source==null) return;
-            using (var editor=new HistoryImageEditor(bitmap,edited=>history.AddEditedImage(source,edited)))
+            if (!viewport.HasEdits) return true;
+            Bitmap edited=null;
+            try
             {
-                if (editor.ShowDialog(this)!=DialogResult.OK) return;
+                edited=viewport.RenderEditedImage();
+                var saved=history.AddEditedImage(currentEntry,edited);
                 historyEntries.Clear();
                 historyEntries.AddRange(history.Snapshot());
-                if (SelectHistoryEntry(editor.SavedEntry))
-                    status.Text="編集画像を履歴に保存しました。  "+editor.SavedEntry.Result;
+                ShowHistoryImage(saved,edited);
+                edited=null;
+                status.Text="編集画像を履歴に保存しました。  "+saved.Result;
                 RefreshHistoryList();
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is ArgumentException || ex is System.Runtime.InteropServices.ExternalException || ex is OutOfMemoryException)
+            {
+                ShowError("編集画像を保存できませんでした。\n"+ex.Message);
+                return false;
+            }
+            finally { edited?.Dispose(); }
+        }
+
+        private bool ResolveEdits()
+        {
+            if (!viewport.HasEdits) return true;
+            using (var dialog=new PendingPreviewEditsDialog())
+            {
+                switch (dialog.ShowDialog(this))
+                {
+                    case DialogResult.Yes: return SaveEdits();
+                    case DialogResult.No: viewport.ClearEdits(); return true;
+                    default: return false;
+                }
             }
         }
 
         private void DeleteSelectedImage(object sender,EventArgs e)
         {
-            if (currentEntry==null) return;
+            var selected=currentEntry;
+            if (selected==null) return;
             if (MessageBox.Show(this,"選択した画像ファイルを履歴フォルダーから削除しますか？",
                 "ScreenInk",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)
                 return;
 
-            try { DeleteHistoryEntry(currentEntry); }
+            if (!ResolveEdits()) return;
+            try { DeleteHistoryEntry(selected); }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             { ShowError("選択した画像を削除できませんでした。\n"+ex.Message); }
         }
@@ -488,6 +593,7 @@ namespace ScreenInk
             bitmap?.Dispose();
             bitmap=null;
             currentEntry=null;
+            viewport.ClearEdits();
             viewport.SetImage(null);
             dimensions.Text="";
             status.Text="表示できる画像がありません。";
@@ -513,9 +619,16 @@ namespace ScreenInk
                 return false;
             }
 
+            ShowHistoryImage(entry,next);
+            return true;
+        }
+
+        private void ShowHistoryImage(CaptureHistoryEntry entry,Bitmap next)
+        {
             var previous=bitmap;
             bitmap=next;
             currentEntry=entry;
+            viewport.ClearEdits();
             viewport.SetImage(bitmap);
             previous?.Dispose();
             header.Enabled=copyButton.Enabled=saveButton.Enabled=true;
@@ -523,7 +636,6 @@ namespace ScreenInk
             fitWidthButton.Visible=entry.Scrolling || viewport.FitsWidth;
             status.Text=entry.CapturedAt.ToString("yyyy/MM/dd HH:mm:ss")+"  /  "+entry.Result;
             Text=entry.Partial ? "ScreenInk  |  途中までのスクロール撮影" : "ScreenInk  |  プレビュー";
-            return true;
         }
 
         private void StepZoom(bool increase)
@@ -542,7 +654,12 @@ namespace ScreenInk
         }
         private void TryCopy()
         {
-            try { CaptureOutput.Copy(bitmap); status.Text="クリップボードにコピーしました。"; }
+            try
+            {
+                using (var edited=viewport.HasEdits ? viewport.RenderEditedImage() : null)
+                    CaptureOutput.Copy(edited ?? bitmap);
+                status.Text="クリップボードにコピーしました。";
+            }
             catch (Exception ex) { ShowError(ex.Message); }
         }
         private void OpenHistoryFolder(object sender,EventArgs args)
@@ -564,11 +681,21 @@ namespace ScreenInk
                 FileName=CaptureOutput.NewName(),InitialDirectory=Directory.Exists(folder) ? folder : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) })
             {
                 if (dialog.ShowDialog(this)!=DialogResult.OK) return;
-                try { CaptureOutput.WritePng(bitmap,dialog.FileName); status.Text=dialog.FileName; }
+                try
+                {
+                    using (var edited=viewport.HasEdits ? viewport.RenderEditedImage() : null)
+                        CaptureOutput.WritePng(edited ?? bitmap,dialog.FileName);
+                    status.Text=dialog.FileName;
+                }
                 catch (Exception ex) { ShowError(ex.Message); }
             }
         }
         private void ShowError(string message) { MessageBox.Show(this,message,"ScreenInk",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            if (!e.Cancel && !ResolveEdits()) e.Cancel=true;
+        }
         protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
         {
             if (keyData==Keys.Escape) { Close(); return true; }
@@ -580,4 +707,26 @@ namespace ScreenInk
             if (disposing) bitmap?.Dispose();
         }
     }
+    internal sealed class PendingPreviewEditsDialog : Form
+    {
+        internal PendingPreviewEditsDialog()
+        {
+            Text="ScreenInk";
+            Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi; StartPosition=FormStartPosition.CenterParent;
+            FormBorderStyle=FormBorderStyle.FixedDialog; MinimizeBox=MaximizeBox=ShowInTaskbar=false;
+            ClientSize=new Size(380,100); BackColor=Ui.Paper;
+            var save=Ui.Button("保存",delegate { DialogResult=DialogResult.Yes; },true);
+            var discard=Ui.Button("破棄",delegate { DialogResult=DialogResult.No; });
+            var cancel=Ui.Button("キャンセル",delegate { DialogResult=DialogResult.Cancel; });
+            cancel.DialogResult=DialogResult.Cancel;
+            CancelButton=cancel;
+            var layout=new FlowLayoutPanel { Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,
+                Padding=new Padding(14), WrapContents=false };
+            layout.Controls.Add(Ui.Text("未保存の描画を履歴に保存しますか？"));
+            layout.Controls.Add(Ui.Row(save,discard,cancel));
+            Controls.Add(layout);
+            ActiveControl=cancel;
+        }
+    }
+
 }
