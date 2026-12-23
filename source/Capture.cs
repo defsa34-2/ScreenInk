@@ -232,15 +232,22 @@ namespace ScreenInk
         private readonly PreviewViewport viewport;
         private readonly Label dimensions=Ui.Text("",10);
         private readonly Button fitWidthButton;
-        private int historyIndex;
+        private readonly CaptureHistory history;
+        private readonly List<CaptureHistoryEntry> historyEntries;
+        private readonly Label historyCount=Ui.Text("",10,true);
+        private ListView historyList;
+        private CaptureHistoryEntry currentEntry;
+        private Button deleteButton;
+        private bool synchronizingHistory;
         private readonly Label zoomText=Ui.Text("",10,true);
         private static readonly double[] ZoomLevels={.01,.02,.05,.1,.125,.25,.33,.5,.67,.75,1,1.25,1.5,2,3,4,6,8,12,16,24,32};
         private readonly Label status;
-        private readonly string folder, historyFolder;
-        internal PreviewForm(Bitmap bmp,string result,string folder,string historyFolder,bool scrolling=false,
-            CaptureHistoryEntry[] history=null,int selectedIndex=-1)
+        private readonly string folder;
+        internal PreviewForm(Bitmap bmp,string result,string folder,CaptureHistory history,bool scrolling=false,
+            CaptureHistoryEntry selectedEntry=null)
         {
-            bitmap=bmp; this.folder=folder; this.historyFolder=historyFolder; historyIndex=selectedIndex;
+            bitmap=bmp; this.folder=folder; this.history=history; currentEntry=selectedEntry;
+            historyEntries=new List<CaptureHistoryEntry>(history.Snapshot());
             Text="ScreenInk  |  プレビュー"; Icon=Ui.AppIcon(); Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi;
             StartPosition=FormStartPosition.CenterScreen; ClientSize=new Size(800,540); MinimumSize=new Size(500,360);
             var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Margin=Padding.Empty,BackColor=Ui.Paper };
@@ -262,12 +269,12 @@ namespace ScreenInk
             var header=Ui.Row(dimensions,Ui.Button("100%表示",delegate { viewport.SetScale(1); }),
                 Ui.Button("ウィンドウに合わせる",delegate { viewport.Fit(); }),fitWidthButton,smaller,larger,zoomText);
             header.Padding=new Padding(14,6,10,4); layout.Controls.Add(header,0,0);
-            if (history!=null && history.Length!=0)
+            if (historyEntries.Count!=0)
             {
                 var body=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty };
                 body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,214));
                 body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-                body.Controls.Add(BuildHistoryList(history),0,0);
+                body.Controls.Add(BuildHistoryList(),0,0);
                 body.Controls.Add(viewport,1,0);
                 layout.Controls.Add(body,0,1);
             }
@@ -278,59 +285,141 @@ namespace ScreenInk
             bottom.Controls.Add(status,0,0);
             var openFolder=Ui.Button("履歴フォルダーを開く",OpenHistoryFolder);
             openFolder.Name="openHistoryFolder";
+            deleteButton=Ui.Button("選択画像を削除…",DeleteSelectedImage);
+            deleteButton.Name="deleteHistoryImage";
+            deleteButton.Visible=historyEntries.Count!=0;
+            deleteButton.Enabled=currentEntry!=null;
             var buttons=Ui.Row(Ui.Button("コピー",delegate { TryCopy(); }),
-                Ui.Button("名前を付けて保存…",delegate { SaveAs(); }),openFolder,
+                Ui.Button("名前を付けて保存…",delegate { SaveAs(); }),deleteButton,openFolder,
                 Ui.Button("閉じる",delegate { Close(); },true));
             bottom.Controls.Add(buttons,0,1); layout.Controls.Add(bottom,0,2); Controls.Add(layout);
             if (scrolling) viewport.FitWidth(); else viewport.Fit();
         }
-        private Control BuildHistoryList(CaptureHistoryEntry[] history)
+        private Control BuildHistoryList()
         {
             var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=2,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(8,0,6,0) };
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            panel.Controls.Add(Ui.Text("履歴（"+history.Length+"件）",10,true),0,0);
-            var list=new ListView
+            historyCount.Text="履歴（"+historyEntries.Count+"件）";
+            panel.Controls.Add(historyCount,0,0);
+            historyList=new ListView
             {
                 View=View.Details, VirtualMode=true, FullRowSelect=true, MultiSelect=false,
                 HideSelection=false, Dock=DockStyle.Fill, Margin=Padding.Empty,
                 AccessibleName="キャプチャ履歴"
             };
-            list.Columns.Add("撮影日時",100);
-            list.Columns.Add("画像サイズ",78);
-            list.RetrieveVirtualItem+=(sender,e)=>
+            historyList.Columns.Add("撮影日時",100);
+            historyList.Columns.Add("画像サイズ",78);
+            historyList.RetrieveVirtualItem+=(sender,e)=>
             {
-                var entry=history[e.ItemIndex];
+                if (e.ItemIndex>=historyEntries.Count) { e.Item=new ListViewItem(); return; }
+                var entry=historyEntries[e.ItemIndex];
                 e.Item=new ListViewItem(new[] { entry.CapturedAt.ToString("MM/dd HH:mm:ss"),entry.Size.Width+" × "+entry.Size.Height });
             };
-            list.VirtualListSize=history.Length;
-            bool changingSelection=false;
-            list.SelectedIndexChanged+=delegate
+            historyList.VirtualListSize=historyEntries.Count;
+            historyList.SelectedIndexChanged+=delegate
             {
-                if (changingSelection || list.SelectedIndices.Count==0) return;
-                int index=list.SelectedIndices[0];
-                if (index==historyIndex) return;
-                if (SelectHistoryEntry(history[index])) historyIndex=index;
-                else
-                {
-                    changingSelection=true;
-                    list.Items[index].Selected=false;
-                    if (historyIndex>=0) list.Items[historyIndex].Selected=true;
-                    changingSelection=false;
-                }
+                if (synchronizingHistory || historyList.SelectedIndices.Count==0) return;
+                int index=historyList.SelectedIndices[0];
+                if (index<historyEntries.Count) SelectHistoryIndex(index);
             };
-            Shown+=delegate
+            historyList.MouseClick+=(sender,args)=>
             {
-                if (historyIndex>=0) list.Items[historyIndex].Selected=true;
+                var item=historyList.GetItemAt(args.X,args.Y);
+                if (item!=null && item.Index>=0 && item.Index<historyEntries.Count &&
+                    historyEntries[item.Index]==currentEntry && currentEntry.IsMissing())
+                    SelectHistoryIndex(item.Index);
             };
-            panel.Controls.Add(list,0,1);
+            Shown+=delegate { RefreshHistoryList(); };
+            panel.Controls.Add(historyList,0,1);
             return panel;
+        }
+
+        private void SelectHistoryIndex(int index)
+        {
+            var selected=historyEntries[index];
+            if (selected==currentEntry && !selected.IsMissing()) return;
+            if (!SelectHistoryEntry(selected) && selected==currentEntry && !historyEntries.Contains(selected))
+            {
+                currentEntry=null;
+                ShowNeighbor(index);
+            }
+            else RefreshHistoryList();
+        }
+
+        private void RefreshHistoryList()
+        {
+            if (historyList==null || IsDisposed) return;
+            synchronizingHistory=true;
+            try
+            {
+                historyList.SelectedIndices.Clear();
+                historyList.VirtualListSize=historyEntries.Count;
+                int index=historyEntries.IndexOf(currentEntry);
+                if (index>=0)
+                {
+                    historyList.Items[index].Selected=true;
+                    historyList.EnsureVisible(index);
+                }
+                historyCount.Text="履歴（"+historyEntries.Count+"件）";
+                deleteButton.Enabled=index>=0;
+            }
+            finally { synchronizingHistory=false; }
+        }
+
+        private void DeleteSelectedImage(object sender,EventArgs e)
+        {
+            if (currentEntry==null) return;
+            if (MessageBox.Show(this,"選択した画像を履歴と一時フォルダーから削除しますか？",
+                "ScreenInk",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)
+                return;
+
+            try { DeleteHistoryEntry(currentEntry); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            { ShowError("選択した画像を削除できませんでした。\n"+ex.Message); }
+        }
+
+        private void DeleteHistoryEntry(CaptureHistoryEntry entry)
+        {
+            int index=historyEntries.IndexOf(entry);
+            if (index<0) return;
+            history.Delete(entry);
+            historyEntries.RemoveAt(index);
+            if (currentEntry==entry)
+            {
+                currentEntry=null;
+                ShowNeighbor(index);
+            }
+            else RefreshHistoryList();
+        }
+
+        private void ShowNeighbor(int index)
+        {
+            while (historyEntries.Count>0)
+            {
+                index=Math.Min(index,historyEntries.Count-1);
+                int count=historyEntries.Count;
+                if (SelectHistoryEntry(historyEntries[index]))
+                {
+                    RefreshHistoryList();
+                    return;
+                }
+                if (historyEntries.Count==count) break;
+            }
+            Close();
         }
 
         private bool SelectHistoryEntry(CaptureHistoryEntry entry)
         {
             Bitmap next;
-            try { next=entry.Load(); }
+            try
+            {
+                if (!history.TryLoad(entry,out next))
+                {
+                    historyEntries.Remove(entry);
+                    return false;
+                }
+            }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
                 ex is ArgumentException || ex is System.Runtime.InteropServices.ExternalException || ex is OutOfMemoryException)
             {
@@ -340,6 +429,7 @@ namespace ScreenInk
 
             var previous=bitmap;
             bitmap=next;
+            currentEntry=entry;
             viewport.SetImage(bitmap);
             previous.Dispose();
             dimensions.Text=entry.Size.Width+" × "+entry.Size.Height+" px";
@@ -372,8 +462,8 @@ namespace ScreenInk
         {
             try
             {
-                Directory.CreateDirectory(historyFolder);
-                using (Process.Start(new ProcessStartInfo(historyFolder) { UseShellExecute=true })) { }
+                Directory.CreateDirectory(history.RootDirectory);
+                using (Process.Start(new ProcessStartInfo(history.RootDirectory) { UseShellExecute=true })) { }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
                 ex is System.ComponentModel.Win32Exception)

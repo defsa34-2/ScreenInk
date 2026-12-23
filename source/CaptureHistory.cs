@@ -21,6 +21,15 @@ namespace ScreenInk
             CapturedAt=File.GetCreationTime(path);
         }
 
+        internal bool IsMissing()
+        {
+            try { File.GetAttributes(FilePath); return false; }
+            catch (FileNotFoundException) { return true; }
+            catch (DirectoryNotFoundException) { return true; }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
         internal Bitmap Load()
         {
             using (var stream=File.OpenRead(FilePath))
@@ -76,6 +85,24 @@ namespace ScreenInk
             entries.AddFirst(entry);
             if (first && generations>0) PruneSessions();
             return entry;
+        }
+
+        internal bool TryLoad(CaptureHistoryEntry entry,out Bitmap image)
+        {
+            try { image=entry.Load(); return true; }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+            entries.Remove(entry);
+            image=null;
+            return false;
+        }
+
+        internal void Delete(CaptureHistoryEntry entry)
+        {
+            if (!entries.Contains(entry)) return;
+            try { File.Delete(entry.FilePath); }
+            catch (DirectoryNotFoundException) { }
+            entries.Remove(entry);
         }
 
         internal void SetGenerations(int value)

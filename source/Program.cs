@@ -583,7 +583,7 @@ namespace ScreenInk
                 }
                 if (settings.Preview || errors.Count>0 || reason!=null)
                 {
-                    preview=new PreviewForm(image,result,settings.Folder,history.RootDirectory,scrolling,history.Snapshot(),recorded==null ? -1 : 0);
+                    preview=new PreviewForm(image,result,settings.Folder,history,scrolling,recorded);
                     image=null;
                     ShowPreview(reason!=null);
                 }
@@ -620,16 +620,18 @@ namespace ScreenInk
             if (exiting || busy || editor!=null || history.Count==0) return;
             if (preview!=null) { preview.Activate(); return; }
 
-            var entries=history.Snapshot();
-            var latest=entries[0];
             Bitmap image=null;
             try
             {
-                image=latest.Load();
-                preview=new PreviewForm(image,latest.Result,settings.Folder,history.RootDirectory,latest.Scrolling,entries,0);
-                image=null;
-                overlay.HideLayer();
-                ShowPreview(latest.Partial);
+                foreach (var entry in history.Snapshot())
+                {
+                    if (!history.TryLoad(entry,out image)) continue;
+                    preview=new PreviewForm(image,entry.Result,settings.Folder,history,entry.Scrolling,entry);
+                    image=null;
+                    overlay.HideLayer();
+                    ShowPreview(entry.Partial);
+                    return;
+                }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
                 ex is ArgumentException || ex is System.Runtime.InteropServices.ExternalException || ex is OutOfMemoryException)

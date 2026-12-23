@@ -2,7 +2,7 @@ name: Package ScreenInk for Windows
 
 on:
   push:
-    branches: [main, screenink-drawing, screenink-shortcuts, screenink-mouse-menu, screenink-shortcut-preview, screenink-capture-history]
+    branches: [main, screenink-drawing, screenink-shortcuts, screenink-mouse-menu, screenink-shortcut-preview, screenink-capture-history, screenink-history-delete]
   workflow_dispatch:
 
 permissions:
@@ -328,9 +328,9 @@ jobs:
                 ![object]::ReferenceEquals($entries[0], $third)) { throw 'Current history must retain every capture, newest first.' }
 
             $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
-            $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), 'current', $dir, $root, $false, $entries, 0))
+            $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), 'current', $dir, $history, $false, $third))
             $historyButton = $preview.Controls.Find('openHistoryFolder', $true)
-            if ($historyButton.Length -ne 1 -or $formType.GetField('historyFolder', $flags).GetValue($preview) -ne $root) {
+            if ($historyButton.Length -ne 1 -or ![object]::ReferenceEquals($formType.GetField('history', $flags).GetValue($preview), $history)) {
               throw 'The preview must offer a button for the capture history root.'
             }
             $viewport = $formType.GetField('viewport', $flags).GetValue($preview)
@@ -356,11 +356,26 @@ jobs:
             $output = $assembly.GetType('ScreenInk.CaptureOutput', $true)
             $output.GetMethod('WritePng', ([Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static)).Invoke($null, @($selected, $export))
             if (!(Test-Path -LiteralPath $export)) { throw 'The retained image could not be saved.' }
+            $delete = $formType.GetMethod('DeleteHistoryEntry', $flags)
+            $current = $formType.GetField('currentEntry', $flags)
+            $delete.Invoke($preview, @($third))
+            if ((Test-Path -LiteralPath $path.GetValue($third)) -or
+                $snapshot.Invoke($history, $null).Count -ne 2 -or ![object]::ReferenceEquals($current.GetValue($preview), $second) -or
+                !(Test-Path -LiteralPath $export)) {
+              throw 'Deleting a history image must remove its PNG, keep exports, and select a neighbor.'
+            }
+            [IO.File]::Delete($firstFile)
+            $formType.GetMethod('SelectHistoryIndex', $flags).Invoke($preview, @(1))
+            $list = $formType.GetField('historyList', $flags).GetValue($preview)
+            if ($list.VirtualListSize -ne 1 -or $snapshot.Invoke($history, $null).Count -ne 1 -or
+                ![object]::ReferenceEquals($current.GetValue($preview), $second)) {
+              throw 'An externally deleted PNG must disappear without changing the displayed capture.'
+            }
             $preview.Dispose()
             $preview = $null
 
             foreach ($index in 1..12) { $null = $add.Invoke($history, @($image, 'unlimited', $false, $false)) }
-            if ($snapshot.Invoke($history, $null).Count -ne 15 -or !(Test-Path -LiteralPath $firstFile)) {
+            if ($snapshot.Invoke($history, $null).Count -ne 13 -or !(Test-Path -LiteralPath $path.GetValue($second))) {
               throw 'Current history discarded captures.'
             }
           }
