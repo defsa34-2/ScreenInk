@@ -310,6 +310,17 @@ jobs:
             $entryType = $first.GetType()
             $path = $entryType.GetProperty('FilePath', $flags)
             $firstFile = $path.GetValue($first)
+            if ([IO.Path]::GetFileName($firstFile) -notmatch '^\d{8}_\d{6}_\d{3}\.png$') {
+              throw 'Unexpected history PNG name.'
+            }
+            $output = $assembly.GetType('ScreenInk.CaptureOutput', $true)
+            $tryWrite = $output.GetMethod('TryWriteNewPng', ([Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static))
+            $bytes = [Convert]::ToBase64String([IO.File]::ReadAllBytes($firstFile))
+            $image.SetPixel(0,0,[Drawing.Color]::Red)
+            if ($tryWrite.Invoke($null, @($image, $firstFile)) -or
+                [Convert]::ToBase64String([IO.File]::ReadAllBytes($firstFile)) -ne $bytes) {
+              throw 'A duplicate history name must not overwrite the previous capture.'
+            }
             $liveFolder = [IO.Path]::GetDirectoryName($firstFile)
             $past = [DateTime]::Today.AddDays(-2)
             [IO.File]::SetLastWriteTime($firstFile, $past)
@@ -425,7 +436,7 @@ jobs:
             $paths = @{}
             foreach ($index in 1..4) {
               $folder = [IO.Path]::Combine($root, ('{0}_{1:000}' -f $oldPrefix, $index))
-              $png = [IO.Path]::Combine($folder, ('ScreenInk_{0}_10000{1}_000_000001.png' -f $oldPrefix, $index))
+              $png = [IO.Path]::Combine($folder, ('{0}_10000{1}_000.png' -f $oldPrefix, $index))
               [void][IO.Directory]::CreateDirectory($folder)
               $image.Save($png, [Drawing.Imaging.ImageFormat]::Png)
               [IO.File]::SetLastWriteTime($png, $old)
@@ -434,7 +445,7 @@ jobs:
             $null = $setProtected.Invoke($history, @($paths[2], $true))
             $null = $setProtected.Invoke($history, @($paths[4], $true))
             $null = $setProtected.Invoke($history, @($paths[4], $false))
-            $edited = [IO.Path]::Combine($paths[3], ('ScreenInk_{0}_100003_000_000001_01.png' -f $oldPrefix))
+            $edited = [IO.Path]::Combine($paths[3], ('{0}_100003_000_01.png' -f $oldPrefix))
             $image.Save($edited, [Drawing.Imaging.ImageFormat]::Png)
             $null = $openFolder.Invoke($history, @($paths[1]))
             $null = $openFolder.Invoke($history, @($paths[2]))

@@ -60,6 +60,18 @@ namespace ScreenInk
         }
         internal static void WritePng(Bitmap bmp,string path)
         {
+            SavePng(bmp,path,true);
+        }
+
+        internal static bool TryWriteNewPng(Bitmap bmp,string path)
+        {
+            if (File.Exists(path)) return false;
+            try { SavePng(bmp,path,false); return true; }
+            catch (IOException) when (File.Exists(path)) { return false; }
+        }
+
+        private static void SavePng(Bitmap bmp,string path,bool replaceExisting)
+        {
             string folder=Path.GetDirectoryName(path);
             Directory.CreateDirectory(folder);
             string temp=Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp");
@@ -67,7 +79,7 @@ namespace ScreenInk
             {
                 using (var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 { bmp.Save(stream,ImageFormat.Png); stream.Flush(true); }
-                if (File.Exists(path)) File.Replace(temp,path,null); else File.Move(temp,path);
+                if (replaceExisting && File.Exists(path)) File.Replace(temp,path,null); else File.Move(temp,path);
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
         }

@@ -76,8 +76,14 @@ namespace ScreenInk
         {
             if (sessionLock==null) StartSession();
 
-            string path=Path.Combine(session,CaptureOutput.NewName());
-            CaptureOutput.WritePng(image,path);
+            DateTime timestamp=DateTime.Now;
+            string path;
+            while (true)
+            {
+                path=Path.Combine(session,timestamp.ToString("yyyyMMdd_HHmmss_fff",CultureInfo.InvariantCulture)+".png");
+                if (CaptureOutput.TryWriteNewPng(image,path)) break;
+                timestamp=timestamp.AddMilliseconds(1);
+            }
             TryFileAction(()=>File.WriteAllText(Path.Combine(session,WorkName),""));
             var entry=new CaptureHistoryEntry(path,image.Size,result,scrolling,partial);
             entries.Add(entry);
