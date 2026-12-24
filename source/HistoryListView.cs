@@ -15,21 +15,27 @@ namespace ScreenInk
                 long position=message.LParam.ToInt64();
                 int x=(short)(position&0xffff);
                 int y=(short)((position>>16)&0xffff);
-                if (x>=0 && x<Columns[0].Width)
+                if (x>=0 && x<Columns[0].Width && ClientRectangle.Contains(x,y))
                 {
-                    var item=GetItemAt(x,y);
-                    if (item!=null)
+                    int index=RowAt(y);
+                    if (index>=0)
                     {
-                        if (message.Msg==leftDown)
-                        {
-                            Focus();
-                            ExportCheckToggled?.Invoke(item.Index);
-                        }
+                        if (message.Msg==leftDown) ExportCheckToggled?.Invoke(index);
                         return;
                     }
                 }
             }
             base.WndProc(ref message);
+        }
+
+        private int RowAt(int y)
+        {
+            if (VirtualListSize==0 || TopItem==null) return -1;
+            int first=TopItem.Index;
+            var bounds=GetItemRect(first);
+            if (y<bounds.Top || bounds.Height==0) return -1;
+            int index=first+(y-bounds.Top)/bounds.Height;
+            return index<VirtualListSize ? index : -1;
         }
 
         protected override void OnKeyDown(KeyEventArgs e)

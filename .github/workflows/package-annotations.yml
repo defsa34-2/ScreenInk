@@ -792,11 +792,20 @@ jobs:
             $formType.GetMethod('SelectHistoryIndex',$flags).Invoke($form,@(2))
             $viewed = $formType.GetField('currentEntry',$flags).GetValue($form)
             $wnd = $list.GetType().GetMethod('WndProc',$flags)
+            $expectedChecked = 0
             foreach ($index in @(0,3)) {
+              $list.EnsureVisible($index)
               $bounds = $list.GetItemRect($index)
               $point = [IntPtr]((($bounds.Top + 4) -shl 16) -bor 9)
               $click = [Windows.Forms.Message]::Create($list.Handle,0x201,[IntPtr]::Zero,$point)
               $wnd.Invoke($list,[object[]]@($click))
+              $expectedChecked++
+              if ($getChecked.Invoke($form,$null).Count -ne $expectedChecked) {
+                throw "The check column did not toggle row $index."
+              }
+            }
+            if ($list.SelectedIndices.Count -ne 1 -or $list.SelectedIndices[0] -ne 2) {
+              throw 'Clicking the check column changed the viewed row.'
             }
             $list.GetType().GetMethod('OnKeyDown',$flags).Invoke($list,@([Windows.Forms.KeyEventArgs]::new([Windows.Forms.Keys]::Space)))
             $selected = $getChecked.Invoke($form,$null)
