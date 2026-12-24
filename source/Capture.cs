@@ -265,7 +265,7 @@ namespace ScreenInk
         private readonly Label historyCount=Ui.Text("",10,true);
         private ListView historyList;
         private CaptureHistoryEntry currentEntry;
-        private Button deleteButton;
+        private Button deleteButton,excelButton;
         private readonly Button copyButton,saveButton,saveEditsButton,undoButton;
         private readonly CheckBox penMode;
         private readonly FlowLayoutPanel penToolbar;
@@ -466,8 +466,26 @@ namespace ScreenInk
             deleteButton=Ui.Button("選択画像を削除…",DeleteSelectedImage);
             deleteButton.Name="deleteHistoryImage";
             deleteButton.Enabled=currentEntry!=null;
-            panel.Controls.Add(deleteButton,0,3);
+            excelButton=Ui.Button("Excelに出力…",ExportHistoryToExcel);
+            excelButton.Name="exportHistoryToExcel";
+            excelButton.Enabled=historyEntries.Count!=0;
+            var historyActions=Ui.Row(excelButton,deleteButton);
+            historyActions.FlowDirection=FlowDirection.TopDown;
+            historyActions.WrapContents=false;
+            panel.Controls.Add(historyActions,0,3);
             return panel;
+        }
+
+        private void ExportHistoryToExcel(object sender,EventArgs e)
+        {
+            if (!ResolveEdits()) return;
+            var entries=history.Snapshot();
+            if (entries.Length==0) return;
+            using (var dialog=new ExcelExportForm(entries,folder))
+            {
+                if (dialog.ShowDialog(this)==DialogResult.OK)
+                    status.Text="Excelに出力しました。  "+dialog.ExportedPath;
+            }
         }
 
         private void ManageHistoryFolders(object sender,EventArgs e)
@@ -552,6 +570,7 @@ namespace ScreenInk
                 }
                 historyCount.Text="履歴（"+historyEntries.Count+"件）";
                 deleteButton.Enabled=index>=0;
+                excelButton.Enabled=historyEntries.Count!=0;
                 UpdatePenToolbar();
             }
             finally { synchronizingHistory=false; }

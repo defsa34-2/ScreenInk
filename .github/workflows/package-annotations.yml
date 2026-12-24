@@ -744,6 +744,80 @@ jobs:
             }
           }
           finally { $history.Dispose() }
+      - name: Check Excel export selection, order and image spacing
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms, System.IO.Compression, System.IO.Compression.FileSystem
+          $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path 'source/bin/Release/ScreenInk.exe').Path)
+          $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
+          $static = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static
+          $entryType = $assembly.GetType('ScreenInk.CaptureHistoryEntry', $true)
+          $entryCtor = $entryType.GetConstructors($flags)[0]
+          $dir = [IO.Path]::Combine($env:RUNNER_TEMP, ('screenink-excel-' + [Guid]::NewGuid().ToString('N')))
+          [void][IO.Directory]::CreateDirectory($dir)
+          $names = @('20261224_090001_000.png', '20261223_150000_000.png', '20261223_160000_000.png', '20261223_150000_000_001.png')
+          $entries = [Array]::CreateInstance($entryType, 4)
+          for ($i=0; $i -lt $names.Length; $i++) {
+            $folder = [IO.Path]::Combine($dir, $names[$i].Substring(0,8) + '_001')
+            [void][IO.Directory]::CreateDirectory($folder)
+            $file = [IO.Path]::Combine($folder, $names[$i])
+            $image = [Drawing.Bitmap]::new(1560, 400)
+            try {
+              $image.SetPixel(0,0,[Drawing.Color]::FromArgb(255,$i*60,20,210))
+              $image.Save($file, [Drawing.Imaging.ImageFormat]::Png)
+              $entries.SetValue($entryCtor.Invoke([object[]]@($file, $image.Size, '', $false, $false)), $i)
+            }
+            finally { $image.Dispose() }
+          }
+          $formType = $assembly.GetType('ScreenInk.ExcelExportForm', $true)
+          $form = $formType.GetConstructors($flags)[0].Invoke([object[]]@($entries,$dir))
+          $filename = [IO.Path]::Combine($dir,'images.xlsx')
+          try {
+            $form.Show()
+            $list = $formType.GetField('images', $flags).GetValue($form)
+            $button = $form.Controls.Find('writeExcel', $true)[0]
+            if ($list.CheckedItems.Count -ne 0 -or $button.Enabled) { throw 'Export must wait for checked images.' }
+            $list.Items[3].Checked = $true
+            $list.Items[1].Checked = $true
+            $list.Items[0].Checked = $true
+            if ($list.CheckedItems.Count -ne 3 -or !$button.Enabled) { throw 'Checking images must enable export.' }
+            $selected = [Array]::CreateInstance($entryType,3)
+            for ($i=0; $i -lt 3; $i++) { $selected.SetValue($list.CheckedItems[2-$i].Tag,$i) }
+            $writer = $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static)
+            $writer.Invoke($null,[object[]]@($filename,$selected))
+          }
+          finally { $form.Dispose() }
+
+          $archive = [IO.Compression.ZipFile]::OpenRead($filename)
+          try {
+            function ReadPart([string]$part) {
+              $reader = [IO.StreamReader]::new($archive.GetEntry($part).Open())
+              try { return $reader.ReadToEnd() }
+              finally { $reader.Dispose() }
+            }
+            $sheet = [xml](ReadPart 'xl/worksheets/sheet1.xml')
+            $drawing = [xml](ReadPart 'xl/drawings/drawing1.xml')
+            $labels = $sheet.SelectNodes("//*[local-name()='t']")
+            $expected = @($names[1],$names[3],$names[0])
+            if (($labels.InnerText -join ',') -ne ($expected -join ',')) {
+              throw 'Excel must contain the checked originals and edits in capture order.'
+            }
+            $anchors = $drawing.SelectNodes("//*[local-name()='oneCellAnchor']")
+            if ($anchors.Count -ne 3) { throw 'Missing embedded pictures.' }
+            $previousRow = -1
+            for ($i=0; $i -lt 3; $i++) {
+              $row = [int]($anchors[$i].SelectSingleNode("*[local-name()='from']/*[local-name()='row']").InnerText)
+              $extent = $anchors[$i].SelectSingleNode("*[local-name()='ext']")
+              if ([long]$extent.cx -ne 780*9525 -or [long]$extent.cy -ne 200*9525 -or
+                  ($i -gt 0 -and ($row-$previousRow)*20 -lt 240) -or
+                  !$archive.GetEntry("xl/media/image$($i+1).png")) {
+                throw 'Excel images must be embedded with their proportions and enough space between them.'
+              }
+              $previousRow = $row
+            }
+          }
+          finally { $archive.Dispose() }
       - name: Stage portable package
         shell: powershell
         run: |
