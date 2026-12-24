@@ -752,42 +752,62 @@ jobs:
           $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path 'source/bin/Release/ScreenInk.exe').Path)
           $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
           $static = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static
-          $entryType = $assembly.GetType('ScreenInk.CaptureHistoryEntry', $true)
-          $entryCtor = $entryType.GetConstructors($flags)[0]
           $dir = [IO.Path]::Combine($env:RUNNER_TEMP, ('screenink-excel-' + [Guid]::NewGuid().ToString('N')))
-          [void][IO.Directory]::CreateDirectory($dir)
+          $root = [IO.Path]::Combine($dir, 'CaptureHistory')
           $names = @('20261224_090001_000.png', '20261223_150000_000.png', '20261223_160000_000.png', '20261223_150000_000_001.png')
-          $entries = [Array]::CreateInstance($entryType, 4)
           for ($i=0; $i -lt $names.Length; $i++) {
-            $folder = [IO.Path]::Combine($dir, $names[$i].Substring(0,8) + '_001')
+            $folder = [IO.Path]::Combine($root, $names[$i].Substring(0,8) + '_001')
             [void][IO.Directory]::CreateDirectory($folder)
             $file = [IO.Path]::Combine($folder, $names[$i])
             $image = [Drawing.Bitmap]::new(1560, 400)
             try {
               $image.SetPixel(0,0,[Drawing.Color]::FromArgb(255,$i*60,20,210))
               $image.Save($file, [Drawing.Imaging.ImageFormat]::Png)
-              $entries.SetValue($entryCtor.Invoke([object[]]@($file, $image.Size, '', $false, $false)), $i)
             }
             finally { $image.Dispose() }
           }
-          $formType = $assembly.GetType('ScreenInk.ExcelExportForm', $true)
-          $form = $formType.GetConstructors($flags)[0].Invoke([object[]]@($entries,$dir))
+
+          $historyType = $assembly.GetType('ScreenInk.CaptureHistory', $true)
+          $noop = [Action[string]]{ param($message) }
+          $history = $historyType.GetConstructors($flags)[0].Invoke([object[]]@($dir,0,$noop))
+          $open = $historyType.GetMethod('OpenFolder',$flags)
+          $open.Invoke($history,@([IO.Path]::Combine($root,'20261223_001')))
+          $open.Invoke($history,@([IO.Path]::Combine($root,'20261224_001')))
+          $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
+          $form = $formType.GetConstructors($flags)[0].Invoke([object[]]@($null,'',$dir,$history,$false,$null))
           $filename = [IO.Path]::Combine($dir,'images.xlsx')
           try {
             $form.Show()
-            $list = $formType.GetField('images', $flags).GetValue($form)
-            $button = $form.Controls.Find('writeExcel', $true)[0]
-            if ($list.CheckedItems.Count -ne 0 -or $button.Enabled) { throw 'Export must wait for checked images.' }
-            $list.Items[3].Checked = $true
-            $list.Items[1].Checked = $true
-            $list.Items[0].Checked = $true
-            if ($list.CheckedItems.Count -ne 3 -or !$button.Enabled) { throw 'Checking images must enable export.' }
-            $selected = [Array]::CreateInstance($entryType,3)
-            for ($i=0; $i -lt 3; $i++) { $selected.SetValue($list.CheckedItems[2-$i].Tag,$i) }
+            $list = $formType.GetField('historyList', $flags).GetValue($form)
+            $button = $form.Controls.Find('exportHistoryToExcel', $true)[0]
+            $checkAll = $form.Controls.Find('checkAllHistoryForExcel', $true)[0]
+            $clear = $form.Controls.Find('clearExcelHistoryChecks', $true)[0]
+            $getChecked = $formType.GetMethod('CheckedExcelEntries',$flags)
+            if ($button.Enabled -or $getChecked.Invoke($form,$null).Count -ne 0) { throw 'Export must wait for checked images.' }
+            $checkAll.PerformClick()
+            if (!$button.Enabled -or $getChecked.Invoke($form,$null).Count -ne 4) { throw 'Checking all history did not work.' }
+            $clear.PerformClick()
+            if ($button.Enabled -or $getChecked.Invoke($form,$null).Count -ne 0) { throw 'Clearing all history checks did not work.' }
+
+            $formType.GetMethod('SelectHistoryIndex',$flags).Invoke($form,@(2))
+            $viewed = $formType.GetField('currentEntry',$flags).GetValue($form)
+            $wnd = $list.GetType().GetMethod('WndProc',$flags)
+            foreach ($index in @(0,3)) {
+              $bounds = $list.GetItemRect($index)
+              $point = [IntPtr]((($bounds.Top + 4) -shl 16) -bor 9)
+              $click = [Windows.Forms.Message]::Create($list.Handle,0x201,[IntPtr]::Zero,$point)
+              $wnd.Invoke($list,[object[]]@($click))
+            }
+            $list.GetType().GetMethod('OnKeyDown',$flags).Invoke($list,@([Windows.Forms.KeyEventArgs]::new([Windows.Forms.Keys]::Space)))
+            $selected = $getChecked.Invoke($form,$null)
+            if ($selected.Count -ne 3 -or !$button.Enabled -or
+                ![object]::ReferenceEquals($viewed,$formType.GetField('currentEntry',$flags).GetValue($form))) {
+              throw 'Checking an image must keep the viewed image and export only the checked rows.'
+            }
             $writer = $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static)
             $writer.Invoke($null,[object[]]@($filename,$selected))
           }
-          finally { $form.Dispose() }
+          finally { $form.Dispose(); $history.Dispose() }
 
           $archive = [IO.Compression.ZipFile]::OpenRead($filename)
           try {
@@ -798,23 +818,21 @@ jobs:
             }
             $sheet = [xml](ReadPart 'xl/worksheets/sheet1.xml')
             $drawing = [xml](ReadPart 'xl/drawings/drawing1.xml')
-            $labels = $sheet.SelectNodes("//*[local-name()='t']")
-            $expected = @($names[1],$names[3],$names[0])
-            if (($labels.InnerText -join ',') -ne ($expected -join ',')) {
-              throw 'Excel must contain the checked originals and edits in capture order.'
+            if ($sheet.SelectNodes("//*[local-name()='c' or local-name()='row' or local-name()='cols' or local-name()='sheetFormatPr']").Count -ne 0) {
+              throw 'Excel must preserve default cell sizes and leave cells empty.'
             }
+            $expected = @($names[1],$names[3],$names[0])
             $anchors = $drawing.SelectNodes("//*[local-name()='oneCellAnchor']")
             if ($anchors.Count -ne 3) { throw 'Missing embedded pictures.' }
-            $previousRow = -1
             for ($i=0; $i -lt 3; $i++) {
               $row = [int]($anchors[$i].SelectSingleNode("*[local-name()='from']/*[local-name()='row']").InnerText)
               $extent = $anchors[$i].SelectSingleNode("*[local-name()='ext']")
-              if ([long]$extent.cx -ne 780*9525 -or [long]$extent.cy -ne 200*9525 -or
-                  ($i -gt 0 -and ($row-$previousRow)*20 -lt 240) -or
+              $description = $anchors[$i].SelectSingleNode(".//*[local-name()='cNvPr']")
+              if ($description.GetAttribute('name') -ne $expected[$i] -or $row -ne $i*12 -or
+                  [long]$extent.cx -ne 780*9525 -or [long]$extent.cy -ne 200*9525 -or
                   !$archive.GetEntry("xl/media/image$($i+1).png")) {
-                throw 'Excel images must be embedded with their proportions and enough space between them.'
+                throw 'Excel must preserve capture order, image proportions, and exactly two intervening empty rows.'
               }
-              $previousRow = $row
             }
           }
           finally { $archive.Dispose() }

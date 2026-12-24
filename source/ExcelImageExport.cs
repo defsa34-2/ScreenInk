@@ -17,7 +17,7 @@ namespace ScreenInk
         private static readonly XNamespace Relationship="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         private static readonly XNamespace PackageRelationship="http://schemas.openxmlformats.org/package/2006/relationships";
         private static readonly XNamespace ContentType="http://schemas.openxmlformats.org/package/2006/content-types";
-        private const int MaxWidth=780, RowPixels=20, EmusPerPixel=9525, MaxRows=1048576;
+        private const int MaxWidth=780, DefaultRowPixels=20, BlankRows=2, EmusPerPixel=9525, MaxRows=1048576;
 
         internal static CaptureHistoryEntry[] InExportOrder(CaptureHistoryEntry[] entries)
         {
@@ -50,32 +50,26 @@ namespace ScreenInk
 
         private static void WriteWorkbook(ZipArchive archive,CaptureHistoryEntry[] entries)
         {
-            var rows=new XElement(Sheet+"sheetData");
             var anchors=new XElement(Drawing+"wsDr",
                 new XAttribute(XNamespace.Xmlns+"xdr",Drawing),
                 new XAttribute(XNamespace.Xmlns+"a",DrawingMain),
                 new XAttribute(XNamespace.Xmlns+"r",Relationship));
             var imageLinks=Relationships();
-            int captionRow=0;
+            int imageRow=0;
             for (int index=0;index<entries.Length;index++)
             {
                 var entry=entries[index];
                 string filename=Path.GetFileName(entry.FilePath);
                 string imagePart="image"+(index+1).ToString(CultureInfo.InvariantCulture)+".png";
                 Size size=EmbedImage(archive,entry.FilePath,imagePart);
-                int imageRow=captionRow+1;
-                int imageRows=(int)Math.Ceiling(size.Height/(double)RowPixels);
-                if (imageRow+imageRows>=MaxRows)
+                int imageRows=(int)Math.Ceiling(size.Height/(double)DefaultRowPixels);
+                if (imageRow+imageRows>MaxRows)
                     throw new IOException("選択した画像をExcelの1シートに収められませんでした。");
 
-                int captionCellRow=captionRow+1;
-                rows.Add(new XElement(Sheet+"row",new XAttribute("r",captionCellRow),
-                    new XElement(Sheet+"c",new XAttribute("r","A"+captionCellRow.ToString(CultureInfo.InvariantCulture)),
-                        new XAttribute("t","inlineStr"),new XElement(Sheet+"is",new XElement(Sheet+"t",filename)))));
                 string id="rId"+(index+1).ToString(CultureInfo.InvariantCulture);
                 anchors.Add(ImageAnchor(index+1,id,filename,imageRow,size));
                 imageLinks.Add(Link(id,"image","../media/"+imagePart));
-                captionRow=imageRow+imageRows+2;
+                imageRow+=imageRows+BlankRows;
             }
 
             WriteXml(archive,"[Content_Types].xml",new XElement(ContentType+"Types",
@@ -91,10 +85,8 @@ namespace ScreenInk
                         new XAttribute(Relationship+"id","rId1")))));
             WriteXml(archive,"xl/_rels/workbook.xml.rels",Relationships(Link("rId1","worksheet","worksheets/sheet1.xml")));
             WriteXml(archive,"xl/worksheets/sheet1.xml",new XElement(Sheet+"worksheet",
-                new XElement(Sheet+"sheetFormatPr",new XAttribute("defaultRowHeight",15)),
-                new XElement(Sheet+"cols",new XElement(Sheet+"col",new XAttribute("min",1),new XAttribute("max",1),
-                    new XAttribute("width",115),new XAttribute("customWidth",1))),
-                rows,new XElement(Sheet+"drawing",new XAttribute(Relationship+"id","rId1"))));
+                new XElement(Sheet+"sheetData"),
+                new XElement(Sheet+"drawing",new XAttribute(Relationship+"id","rId1"))));
             WriteXml(archive,"xl/worksheets/_rels/sheet1.xml.rels",Relationships(Link("rId1","drawing","../drawings/drawing1.xml")));
             WriteXml(archive,"xl/drawings/drawing1.xml",anchors);
             WriteXml(archive,"xl/drawings/_rels/drawing1.xml.rels",imageLinks);

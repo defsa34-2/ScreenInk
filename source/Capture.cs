@@ -263,9 +263,10 @@ namespace ScreenInk
         private readonly CaptureHistory history;
         private readonly List<CaptureHistoryEntry> historyEntries;
         private readonly Label historyCount=Ui.Text("",10,true);
-        private ListView historyList;
+        private HistoryListView historyList;
+        private readonly HashSet<string> checkedForExcel=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private CaptureHistoryEntry currentEntry;
-        private Button deleteButton,excelButton;
+        private Button deleteButton,excelButton,checkAllButton,clearChecksButton;
         private readonly Button copyButton,saveButton,saveEditsButton,undoButton;
         private readonly CheckBox penMode;
         private readonly FlowLayoutPanel penToolbar;
@@ -341,7 +342,7 @@ namespace ScreenInk
             UpdatePenToolbar();
 
             var body=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty };
-            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,214));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,318));
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             body.Controls.Add(BuildHistoryList(),0,0);
             body.Controls.Add(viewport,1,0);
@@ -413,8 +414,9 @@ namespace ScreenInk
 
         private Control BuildHistoryList()
         {
-            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=4,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(8,0,6,0) };
+            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=5,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(8,0,6,0) };
             panel.Name="historyPanel";
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
@@ -428,21 +430,30 @@ namespace ScreenInk
             var folderButtons=Ui.Row(manageFolder,openFolder);
             folderButtons.FlowDirection=FlowDirection.TopDown;
             folderButtons.WrapContents=false;
+            checkAllButton=Ui.Button("全選択",delegate { SetAllExcelChecks(true); });
+            checkAllButton.Name="checkAllHistoryForExcel";
+            clearChecksButton=Ui.Button("全解除",delegate { SetAllExcelChecks(false); });
+            clearChecksButton.Name="clearExcelHistoryChecks";
             panel.Controls.Add(folderButtons,0,1);
-            historyList=new ListView
+            panel.Controls.Add(Ui.Row(checkAllButton,clearChecksButton),0,2);
+
+            historyList=new HistoryListView
             {
                 View=View.Details, VirtualMode=true, FullRowSelect=true, MultiSelect=false,
                 HideSelection=false, ShowItemToolTips=true, Dock=DockStyle.Fill, Margin=Padding.Empty,
                 AccessibleName="キャプチャ履歴"
             };
-            historyList.Columns.Add("撮影日時",94);
-            historyList.Columns.Add("画像サイズ",68);
-            historyList.Columns.Add("版",34);
+            historyList.Columns.Add("出力",44);
+            historyList.Columns.Add("撮影日時",111);
+            historyList.Columns.Add("画像サイズ",86);
+            historyList.Columns.Add("版",38);
+            historyList.ExportCheckToggled+=ToggleExcelCheck;
             historyList.RetrieveVirtualItem+=(sender,e)=>
             {
                 if (e.ItemIndex>=historyEntries.Count) { e.Item=new ListViewItem(); return; }
                 var entry=historyEntries[e.ItemIndex];
-                e.Item=new ListViewItem(new[] { entry.CapturedAt.ToString("MM/dd HH:mm:ss"),
+                e.Item=new ListViewItem(new[] { checkedForExcel.Contains(entry.FilePath) ? "☑" : "☐",
+                    entry.CapturedAt.ToString("MM/dd HH:mm:ss"),
                     entry.Size.IsEmpty ? "" : entry.Size.Width+" × "+entry.Size.Height,
                     entry.EditNumber==0 ? "元" : entry.EditNumber.ToString("000") });
                 e.Item.ToolTipText=entry.FilePath;
@@ -462,29 +473,87 @@ namespace ScreenInk
                     SelectHistoryIndex(item.Index);
             };
             Shown+=delegate { RefreshHistoryList(); };
-            panel.Controls.Add(historyList,0,2);
+            panel.Controls.Add(historyList,0,3);
             deleteButton=Ui.Button("選択画像を削除…",DeleteSelectedImage);
             deleteButton.Name="deleteHistoryImage";
             deleteButton.Enabled=currentEntry!=null;
             excelButton=Ui.Button("Excelに出力…",ExportHistoryToExcel);
             excelButton.Name="exportHistoryToExcel";
-            excelButton.Enabled=historyEntries.Count!=0;
+            UpdateExcelChecks();
             var historyActions=Ui.Row(excelButton,deleteButton);
             historyActions.FlowDirection=FlowDirection.TopDown;
             historyActions.WrapContents=false;
-            panel.Controls.Add(historyActions,0,3);
+            panel.Controls.Add(historyActions,0,4);
             return panel;
+        }
+
+        private void ToggleExcelCheck(int index)
+        {
+            if (index<0 || index>=historyEntries.Count) return;
+            string path=historyEntries[index].FilePath;
+            if (!checkedForExcel.Add(path)) checkedForExcel.Remove(path);
+            UpdateExcelChecks();
+        }
+
+        private void SetAllExcelChecks(bool check)
+        {
+            checkedForExcel.Clear();
+            if (check)
+                foreach (var entry in historyEntries) checkedForExcel.Add(entry.FilePath);
+            UpdateExcelChecks();
+        }
+
+        private void UpdateExcelChecks()
+        {
+            int count=checkedForExcel.Count;
+            checkAllButton.Enabled=count<historyEntries.Count;
+            clearChecksButton.Enabled=count!=0;
+            excelButton.Enabled=count!=0;
+            excelButton.Text=count==0 ? "Excelに出力…" : "Excelに出力（"+count+"件）…";
+            historyList.Invalidate();
+        }
+
+        private CaptureHistoryEntry[] CheckedExcelEntries()
+        {
+            return historyEntries.FindAll(entry=>checkedForExcel.Contains(entry.FilePath)).ToArray();
         }
 
         private void ExportHistoryToExcel(object sender,EventArgs e)
         {
-            if (!ResolveEdits()) return;
-            var entries=history.Snapshot();
-            if (entries.Length==0) return;
-            using (var dialog=new ExcelExportForm(entries,folder))
+            if (currentEntry!=null && checkedForExcel.Contains(currentEntry.FilePath))
             {
-                if (dialog.ShowDialog(this)==DialogResult.OK)
-                    status.Text="Excelに出力しました。  "+dialog.ExportedPath;
+                var previous=currentEntry;
+                if (!ResolveEdits()) return;
+                if (currentEntry!=previous)
+                {
+                    status.Text="編集版を保存しました。Excelに出力する画像をチェックしてください。";
+                    return;
+                }
+            }
+            var entries=CheckedExcelEntries();
+            if (entries.Length==0) return;
+            using (var dialog=new SaveFileDialog { Filter="Excel ブック (*.xlsx)|*.xlsx",DefaultExt="xlsx",
+                AddExtension=true,OverwritePrompt=true,
+                FileName="ScreenInk_"+DateTime.Now.ToString("yyyyMMdd_HHmmss",System.Globalization.CultureInfo.InvariantCulture)+".xlsx",
+                InitialDirectory=Directory.Exists(folder) ? folder : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) })
+            {
+                if (dialog.ShowDialog(this)!=DialogResult.OK) return;
+                if (!string.Equals(Path.GetExtension(dialog.FileName),".xlsx",StringComparison.OrdinalIgnoreCase))
+                {
+                    ShowError("拡張子は .xlsx を指定してください。");
+                    return;
+                }
+                try
+                {
+                    UseWaitCursor=true;
+                    ExcelImageExport.Write(dialog.FileName,entries);
+                    status.Text="Excelに出力しました。  "+dialog.FileName;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+                {
+                    ShowError("Excelに出力できませんでした。\n"+ex.Message);
+                }
+                finally { UseWaitCursor=false; }
             }
         }
 
@@ -530,8 +599,7 @@ namespace ScreenInk
         private void ReloadHistoryEntries()
         {
             int previousIndex=historyEntries.IndexOf(currentEntry);
-            historyEntries.Clear();
-            historyEntries.AddRange(history.Snapshot());
+            ReadHistoryEntries();
             if (currentEntry!=null && !historyEntries.Contains(currentEntry))
             {
                 currentEntry=null;
@@ -539,6 +607,14 @@ namespace ScreenInk
             }
             else if (bitmap==null && historyEntries.Count>0) ShowNeighbor(0);
             else RefreshHistoryList();
+        }
+
+        private void ReadHistoryEntries()
+        {
+            historyEntries.Clear();
+            historyEntries.AddRange(history.Snapshot());
+            if (checkedForExcel.Count!=0)
+                checkedForExcel.IntersectWith(historyEntries.ConvertAll(entry=>entry.FilePath));
         }
 
         private void SelectHistoryIndex(int index)
@@ -570,7 +646,7 @@ namespace ScreenInk
                 }
                 historyCount.Text="履歴（"+historyEntries.Count+"件）";
                 deleteButton.Enabled=index>=0;
-                excelButton.Enabled=historyEntries.Count!=0;
+                UpdateExcelChecks();
                 UpdatePenToolbar();
             }
             finally { synchronizingHistory=false; }
@@ -584,8 +660,7 @@ namespace ScreenInk
             {
                 edited=viewport.RenderEditedImage();
                 var saved=history.AddEditedImage(currentEntry,edited);
-                historyEntries.Clear();
-                historyEntries.AddRange(history.Snapshot());
+                ReadHistoryEntries();
                 ShowHistoryImage(saved,edited);
                 edited=null;
                 status.Text="編集画像を履歴に保存しました。  "+saved.Result;
@@ -635,6 +710,7 @@ namespace ScreenInk
             if (index<0) return;
             history.Delete(entry);
             historyEntries.RemoveAt(index);
+            checkedForExcel.Remove(entry.FilePath);
             if (currentEntry==entry)
             {
                 currentEntry=null;
@@ -675,6 +751,7 @@ namespace ScreenInk
                 if (!history.TryLoad(entry,out next))
                 {
                     historyEntries.Remove(entry);
+                    checkedForExcel.Remove(entry.FilePath);
                     return false;
                 }
             }
