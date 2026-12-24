@@ -23,8 +23,9 @@ namespace ScreenInk
             Text="ScreenInk  |  履歴フォルダー";
             Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi; StartPosition=FormStartPosition.CenterParent;
             ClientSize=new Size(610,360); MinimumSize=new Size(560,250); ShowInTaskbar=false;
-            var layout=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1,RowCount=2, Padding=new Padding(12) };
+            var layout=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1,RowCount=3, Padding=new Padding(12) };
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             folders=new ListView { Dock=DockStyle.Fill, View=View.Details, FullRowSelect=true, MultiSelect=false,
                 HideSelection=false, AccessibleName="履歴フォルダー" };
@@ -32,13 +33,12 @@ namespace ScreenInk
             folders.Columns.Add("最終作業日",135);
             folders.Columns.Add("自動削除",100);
             folders.Columns.Add("履歴一覧",100);
-            foreach (var folder in history.ListFolders().Select(path=>new { Path=path, LastWork=history.GetLastWorkDate(path) })
-                .OrderByDescending(folder=>folder.LastWork).ThenByDescending(folder=>folder.Path,StringComparer.OrdinalIgnoreCase))
+            foreach (string folder in history.ListFolders().OrderByDescending(path=>Path.GetFileName(path),StringComparer.Ordinal))
             {
-                folders.Items.Add(new ListViewItem(new[] { Path.GetFileName(folder.Path),
-                    folder.LastWork.ToString("yyyy/MM/dd HH:mm"), ProtectionText(history.IsProtected(folder.Path)),
-                    history.IsCurrentFolder(folder.Path) ? "今回分" : history.IsFolderOpen(folder.Path) ? "追加済み" : "" })
-                    { Tag=folder.Path });
+                folders.Items.Add(new ListViewItem(new[] { Path.GetFileName(folder),
+                    history.GetLastWorkDate(folder).ToString("yyyy/MM/dd HH:mm"), ProtectionText(history.IsProtected(folder)),
+                    history.IsCurrentFolder(folder) ? "今回分" : history.IsFolderOpen(folder) ? "追加済み" : "" })
+                    { Tag=folder });
             }
             keep=Ui.Button("自動削除しない",ToggleProtection);
             toggleFolder=Ui.Button("一覧に追加",ToggleSelectedFolder,true);
@@ -49,7 +49,18 @@ namespace ScreenInk
             folders.DoubleClick+=ToggleSelectedFolder;
             UpdateButtons();
             layout.Controls.Add(folders,0,0);
-            layout.Controls.Add(Ui.Row(keep,toggleFolder,close),0,1);
+            var notes=new TableLayoutPanel { Dock=DockStyle.Top, AutoSize=true, ColumnCount=2, RowCount=2,
+                Margin=new Padding(0,5,0,4) };
+            notes.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            notes.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            notes.Controls.Add(Ui.Text("自動削除",9,true),0,0);
+            notes.Controls.Add(Ui.Text("「対象」は最終作業日から保持日数が経過すると削除されます。\n"+
+                "「対象外」または保持日数が0日の場合は自動削除されません。",9),1,0);
+            notes.Controls.Add(Ui.Text("履歴一覧",9,true),0,1);
+            notes.Controls.Add(Ui.Text("「今回分」は今回の起動分、「追加済み」は表示中の過去分です。\n"+
+                "一覧から外しても、画像ファイルは残ります。",9),1,1);
+            layout.Controls.Add(notes,0,1);
+            layout.Controls.Add(Ui.Row(keep,toggleFolder,close),0,2);
             Controls.Add(layout);
         }
 

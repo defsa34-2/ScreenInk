@@ -479,6 +479,16 @@ jobs:
             $null = $openFolder.Invoke($history, @($paths[2]))
             $null = $openFolder.Invoke($history, @($paths[2]))
             $null = $openFolder.Invoke($history, @($paths[3]))
+            $foldersType = $assembly.GetType('ScreenInk.HistoryFoldersForm', $true)
+            $foldersWindow = $foldersType.GetConstructors($flags)[0].Invoke(@($history))
+            try {
+              $folderRows = $foldersType.GetField('folders', $flags).GetValue($foldersWindow).Items
+              $expected = @($today + '_002'; $today + '_001'; 5..1 | ForEach-Object { '{0}_{1:000}' -f $oldPrefix, $_ })
+              if (($folderRows.Text -join ',') -ne ($expected -join ',')) {
+                throw 'History folders must be sorted by descending folder name regardless of the work date.'
+              }
+            }
+            finally { $foldersWindow.Dispose() }
             $entries = $snapshot.Invoke($history, $null)
             if ($entries.Count -ne 5 -or ![object]::ReferenceEquals($entries[0], $entry) -or
                 $getLastWork.Invoke($history, @($paths[1])) -ne $old) {
