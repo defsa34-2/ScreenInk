@@ -488,13 +488,15 @@ jobs:
             $null = $openFolder.Invoke($history, @($paths[2]))
             $null = $openFolder.Invoke($history, @($paths[2]))
             $null = $openFolder.Invoke($history, @($paths[3]))
+            $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
+            $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@($null, '', $dir, $history, $false, $null))
+            $persist = [Action[int]]{ param($days) }
+            $formType.GetProperty('PersistHistoryRetentionDays', $flags).SetValue($preview, $persist)
             $foldersType = $assembly.GetType('ScreenInk.HistoryFoldersForm', $true)
-            $applyRetention = [Func[int,string[],bool]]{
-              param($days,$confirmed)
-              $setRetention.Invoke($history, [object[]]@($days,$confirmed))
-              return $true
-            }
-            $foldersWindow = $foldersType.GetConstructors($flags)[0].Invoke(@($history, $applyRetention))
+            $foldersCtor = $foldersType.GetConstructors($flags)[0]
+            $applyRetention = $formType.GetMethod('ApplyHistoryRetentionDays', $flags).CreateDelegate(
+              $foldersCtor.GetParameters()[1].ParameterType, $preview)
+            $foldersWindow = $foldersCtor.Invoke(@($history, $applyRetention))
             try {
               $folderRows = $foldersType.GetField('folders', $flags).GetValue($foldersWindow).Items
               $expected = @($today + '_002'; $today + '_001'; 5..1 | ForEach-Object { '{0}_{1:000}' -f $oldPrefix, $_ })
@@ -518,8 +520,6 @@ jobs:
                 $getLastWork.Invoke($history, @($paths[1])) -ne $old) {
               throw 'Archived images must be added once and browsing must not change expiration.'
             }
-            $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
-            $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@($null, '', $dir, $history, $false, $null))
             $panel = $preview.Controls.Find('historyPanel', $true)[0]
             foreach ($name in @('manageHistoryFolders', 'openHistoryFolder', 'deleteHistoryImage')) {
               if ($panel.Controls.Find($name, $true).Length -ne 1) { throw "Missing history panel action: $name" }
