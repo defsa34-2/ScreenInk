@@ -277,6 +277,7 @@ namespace ScreenInk
         private readonly Label status;
         private readonly FlowLayoutPanel header;
         private readonly string folder;
+        internal Action<int> PersistHistoryRetentionDays { private get; set; }
         internal PreviewForm(Bitmap bmp,string result,string folder,CaptureHistory history,bool scrolling=false,
             CaptureHistoryEntry selectedEntry=null)
         {
@@ -473,7 +474,7 @@ namespace ScreenInk
         {
             try
             {
-                using (var dialog=new HistoryFoldersForm(history))
+                using (var dialog=new HistoryFoldersForm(history,ApplyHistoryRetentionDays))
                 {
                     if (dialog.ShowDialog(this)==DialogResult.OK)
                         ToggleHistoryFolder(dialog.SelectedFolder);
@@ -487,7 +488,6 @@ namespace ScreenInk
 
         private void ToggleHistoryFolder(string folder)
         {
-            int previousIndex=historyEntries.IndexOf(currentEntry);
             if (history.IsFolderOpen(folder))
             {
                 if (currentEntry!=null && string.Equals(Path.GetDirectoryName(currentEntry.FilePath),folder,
@@ -495,7 +495,23 @@ namespace ScreenInk
                 history.RemoveFolderFromList(folder);
             }
             else history.OpenFolder(folder);
+            ReloadHistoryEntries();
+        }
 
+        private bool ApplyHistoryRetentionDays(int days,string[] confirmedFolders)
+        {
+            string selectedFolder=currentEntry==null ? null : Path.GetDirectoryName(currentEntry.FilePath);
+            if (Array.Exists(confirmedFolders,path=>string.Equals(path,selectedFolder,StringComparison.OrdinalIgnoreCase)) &&
+                !ResolveEdits()) return false;
+            PersistHistoryRetentionDays(days);
+            history.SetRetentionDays(days,confirmedFolders);
+            ReloadHistoryEntries();
+            return true;
+        }
+
+        private void ReloadHistoryEntries()
+        {
+            int previousIndex=historyEntries.IndexOf(currentEntry);
             historyEntries.Clear();
             historyEntries.AddRange(history.Snapshot());
             if (currentEntry!=null && !historyEntries.Contains(currentEntry))

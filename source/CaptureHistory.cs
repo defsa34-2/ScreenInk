@@ -72,6 +72,7 @@ namespace ScreenInk
         private DateTime lastPrunedDay;
 
         internal string RootDirectory { get { return root; } }
+        internal int RetentionDays { get { return retentionDays; } }
 
         internal CaptureHistoryEntry[] Snapshot()
         {
@@ -243,38 +244,52 @@ namespace ScreenInk
             entries.Remove(entry);
         }
 
-        internal void SetRetentionDays(int value)
+        internal string[] GetDeletionCandidates(int days)
+        {
+            if (days==0) return Array.Empty<string>();
+            DateTime today=DateTime.Today;
+            var candidates=new List<string>();
+            foreach (string folder in ListFolders())
+                TryFileAction(delegate { if (CanPrune(folder,today,days)) candidates.Add(folder); });
+            return candidates.ToArray();
+        }
+
+        internal void SetRetentionDays(int value,string[] confirmedFolders)
         {
             if (retentionDays==value) return;
             retentionDays=value;
-            PruneSessions();
+            PruneSessions(confirmedFolders);
         }
 
-        private void PruneSessions()
+        private void PruneSessions(string[] confirmedFolders=null)
         {
             DateTime today=DateTime.Today;
             lastPrunedDay=today;
             if (retentionDays==0) return;
             TryFileAction(delegate
             {
-                foreach (string folder in ListFolders())
+                foreach (string folder in confirmedFolders ?? ListFolders())
                 {
-                    if (folder==session) continue;
                     TryFileAction(delegate
                     {
-                        if (IsProtected(folder) || (today-GetLastWorkDate(folder).Date).Days<retentionDays ||
-                            !IsInactiveSession(folder)) return;
-
-                        // Leave unrelated files and subdirectories alone.
-                        string[] files=Directory.GetFiles(folder);
-                        if (Directory.GetDirectories(folder).Length!=0 || files.Any(path=>
-                            (!IsPng(path) && Path.GetFileName(path)!=LockName && Path.GetFileName(path)!=WorkName) ||
-                            (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)) return;
+                        if (!CanPrune(folder,today,retentionDays)) return;
                         Directory.Delete(folder,true);
                         RemoveFolderFromList(folder);
                     });
                 }
             });
+        }
+
+        private bool CanPrune(string folder,DateTime today,int days)
+        {
+            if (IsCurrentFolder(folder) || !Directory.Exists(folder) || !IsSessionDirectory(folder) ||
+                IsProtected(folder) || (today-GetLastWorkDate(folder).Date).Days<days || !IsInactiveSession(folder))
+                return false;
+
+            // Leave unrelated files and subdirectories alone.
+            return Directory.GetDirectories(folder).Length==0 && Directory.GetFiles(folder).All(path=>
+                (IsPng(path) || Path.GetFileName(path)==LockName || Path.GetFileName(path)==WorkName) &&
+                (File.GetAttributes(path)&FileAttributes.ReparsePoint)==0);
         }
 
         private static bool IsPng(string path)

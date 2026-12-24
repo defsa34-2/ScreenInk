@@ -549,12 +549,20 @@ namespace ScreenInk
             try { store.Save(candidate); }
             catch { if (changed.Length>0) hotkeys.Register(settings.Shortcuts); throw; }
             settings=candidate; overlay.Settings=settings; overlay.UpdatePen();
-            history.SetRetentionDays(settings.CaptureHistoryRetentionDays);
             hotkeys.MouseDiagnosticsEnabled=store.Logging;
             store.Log("設定保存");
             TraceMenu("診断有効 マウス監視="+hotkeys.MouseMenuRegistered);
             return null;
         }
+        private void SaveHistoryRetentionDays(int days)
+        {
+            var next=settings.Copy();
+            next.CaptureHistoryRetentionDays=days;
+            store.Save(next);
+            settings=next;
+            overlay.Settings=next;
+        }
+
         private void StartCapture(Rectangle area,IntPtr window)
         {
             if (busy) return;
@@ -662,6 +670,7 @@ namespace ScreenInk
             hotkeys.SetEscape(false);
             var window=preview;
             window.ConfigurePen(settings,overlay.Shape);
+            window.PersistHistoryRetentionDays=SaveHistoryRetentionDays;
             if (previewSize.HasValue) window.Size=previewSize.Value;
             if (partial) window.Text="ScreenInk  |  途中までのスクロール撮影";
             window.FormClosed+=delegate
