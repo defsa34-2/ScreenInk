@@ -101,9 +101,9 @@ namespace ScreenInk
             Add(p,Ui.Row(opacity,percent));
             sample.Paint+=delegate(object sender,PaintEventArgs e)
             {
-                var g=e.Graphics; g.SmoothingMode=SmoothingMode.AntiAlias;
-                for (int x=0;x<sample.Width;x+=12) for (int y=0;y<sample.Height;y+=12)
-                    if ((x/12+y/12)%2==0) g.FillRectangle(Brushes.WhiteSmoke,x,y,12,12);
+                var g=e.Graphics;
+                Ui.PaintCheckerboard(g,e.ClipRectangle);
+                g.SmoothingMode=SmoothingMode.AntiAlias;
                 float w=sample.Width;
                 using (var pen=new Pen(Color.FromArgb((draft.Opacity*255+50)/100,draft.InkColor),draft.Width) { StartCap=LineCap.Round,EndCap=LineCap.Round })
                     g.DrawBezier(pen,16,32,w*.34f,-12,w*.56f,65,w-16,20);

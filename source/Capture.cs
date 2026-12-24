@@ -222,6 +222,18 @@ namespace ScreenInk
             Invalidate();
         }
 
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            base.OnPaintBackground(e);
+            var state=e.Graphics.Save();
+            try
+            {
+                if (image!=null) e.Graphics.ExcludeClip(ImageBounds());
+                Ui.PaintCheckerboard(e.Graphics,e.ClipRectangle);
+            }
+            finally { e.Graphics.Restore(state); }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);

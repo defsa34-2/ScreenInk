@@ -9,6 +9,26 @@ namespace ScreenInk
         internal static readonly Color Navy=Color.FromArgb(22,42,48), Teal=Color.FromArgb(15,100,88),
             Mint=Color.FromArgb(147,240,202), Paper=Color.FromArgb(247,249,248), Muted=Color.FromArgb(82,101,103);
         internal static readonly Font Body=new Font("Yu Gothic UI",10f);
+        private static readonly Bitmap Checkerboard=CreateCheckerboard();
+
+        private static Bitmap CreateCheckerboard()
+        {
+            const int square=12;
+            var tile=new Bitmap(square*2,square*2);
+            using (var graphics=Graphics.FromImage(tile))
+            {
+                graphics.Clear(Color.White);
+                graphics.FillRectangle(Brushes.WhiteSmoke,0,0,square,square);
+                graphics.FillRectangle(Brushes.WhiteSmoke,square,square,square,square);
+            }
+            return tile;
+        }
+
+        internal static void PaintCheckerboard(Graphics graphics,Rectangle bounds)
+        {
+            using (var brush=new TextureBrush(Checkerboard))
+                graphics.FillRectangle(brush,bounds);
+        }
         internal static Label Text(string text,int size=10,bool bold=false)
         {
             return new Label { Text=text, AutoSize=true, Font=new Font("Yu Gothic UI",size,bold ? FontStyle.Bold : FontStyle.Regular),
