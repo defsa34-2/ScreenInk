@@ -877,6 +877,43 @@ jobs:
                 ![object]::ReferenceEquals($viewed,$formType.GetField('currentEntry',$flags).GetValue($form))) {
               throw 'Checking an image must keep the viewed image and export only the checked rows.'
             }
+            function Test-HistoryRowPaint($table, [int]$index, [bool]$expectedSelected) {
+              $table.EnsureVisible($index)
+              $bounds = $table.GetItemRect($index)
+              $image = [Drawing.Bitmap]::new($table.ClientSize.Width,$table.ClientSize.Height)
+              $graphics = [Drawing.Graphics]::FromImage($image)
+              try {
+                # Simulate the inconsistent native selection flags observed during mouse redraws.
+                $paintState = [Windows.Forms.ListViewItemStates]::Hot
+                if (!$expectedSelected) { $paintState = $paintState -bor [Windows.Forms.ListViewItemStates]::Selected }
+                $drawArgs = [Windows.Forms.DrawListViewItemEventArgs]::new(
+                  $graphics,$table.Items[$index],$bounds,$index,$paintState)
+                $table.GetType().GetMethod('OnDrawItem',$flags).Invoke($table,@($drawArgs))
+                $accent = if ($expectedSelected) { [Drawing.Color]::FromArgb(15,100,88) } else { [Drawing.Color]::White }
+                $fill = if ($expectedSelected) { [Drawing.Color]::FromArgb(228,242,239) } else { [Drawing.Color]::White }
+                if ($image.GetPixel($bounds.Left+1,$bounds.Top+5).ToArgb() -ne $accent.ToArgb() -or
+                    $image.GetPixel($bounds.Left+$table.Columns[0].Width+4,$bounds.Top+5).ToArgb() -ne $fill.ToArgb()) {
+                  throw "History row $index did not paint from its actual selection state across both columns."
+                }
+              }
+              finally { $graphics.Dispose(); $image.Dispose() }
+            }
+            Test-HistoryRowPaint $list 0 $false
+            Test-HistoryRowPaint $list 2 $true
+
+            $folderType = $assembly.GetType('ScreenInk.HistoryFoldersForm',$true)
+            $folderForm = $folderType.GetConstructors($flags)[0].Invoke([object[]]@($history,$null))
+            try {
+              $folderForm.Show()
+              [Windows.Forms.Application]::DoEvents()
+              $folderList = $folderType.GetField('folders',$flags).GetValue($folderForm)
+              Test-HistoryRowPaint $folderList 0 $false
+              $folderList.Items[0].Selected = $true
+              Test-HistoryRowPaint $folderList 0 $true
+              Test-HistoryRowPaint $folderList 1 $false
+            }
+            finally { $folderForm.Dispose() }
+
             $writer = $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static)
             $writer.Invoke($null,[object[]]@($filename,$selected))
             $copyDir = [IO.Directory]::CreateDirectory([IO.Path]::Combine($dir, 'copies')).FullName

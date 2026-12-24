@@ -189,33 +189,50 @@ namespace ScreenInk
             PaintCell(e.Graphics,e.Bounds,e.Header.Text,HistoryUi.Soft,Ui.Muted,8);
         }
 
-        protected override void OnDrawSubItem(DrawListViewSubItemEventArgs e)
+        protected override void OnDrawItem(DrawListViewItemEventArgs e)
         {
-            bool selected=(e.ItemState&ListViewItemStates.Selected)!=0;
+            // With HideSelection off, native custom-draw flags can mark unselected rows as selected.
+            // Paint the whole row here because hover redraws may omit the subitem notifications.
+            bool selected=SelectedIndices.Contains(e.ItemIndex);
             Color background=selected ? HistoryUi.Selected : Color.White;
-            string value=e.SubItem.Text;
-            bool badge=folderTable ? e.ColumnIndex>=3 : e.ColumnIndex==3;
-            bool highlight=value=="対象外" || value=="今回分" || value=="追加済み" || (!folderTable && badge && value!="元");
-            var bounds=e.Bounds;
-            if (e.ColumnIndex==0 && Columns.Count>1)
-                bounds.Width=Columns[0].Width;
-            if (!badge)
-                PaintCell(e.Graphics,bounds,value,background,Ui.Navy,8);
-            else
+            int left=e.Bounds.Left;
+            for (int index=0;index<Columns.Count;index++)
             {
-                PaintCell(e.Graphics,bounds,"",background,Ui.Navy,8);
-                int height=Math.Min(bounds.Height-4,Font.Height+4);
-                int width=Math.Min(bounds.Width-10,TextRenderer.MeasureText(value,Font).Width+9);
-                var chip=new Rectangle(bounds.Left+5,bounds.Top+(bounds.Height-height)/2,width,height);
-                HistoryUi.FillRound(e.Graphics,chip,5,highlight ? Color.FromArgb(218,237,231) : HistoryUi.Soft);
-                TextRenderer.DrawText(e.Graphics,value,Font,chip,highlight ? Ui.Teal : Ui.Muted,
-                    HistoryUi.TextFlags|TextFormatFlags.HorizontalCenter);
+                int width=Columns[index].Width;
+                var cell=new Rectangle(left,e.Bounds.Top,width,e.Bounds.Height);
+                if (cell.IntersectsWith(ClientRectangle))
+                    PaintItemCell(e.Graphics,cell,index<e.Item.SubItems.Count ? e.Item.SubItems[index].Text : "",index,background);
+                left+=width;
             }
-            if (selected && e.ColumnIndex==0)
+            if (selected)
                 using (var accent=new SolidBrush(Ui.Teal))
-                    e.Graphics.FillRectangle(accent,bounds.Left,bounds.Top,3,bounds.Height-1);
-            if (Focused && ShowFocusCues && (e.ItemState&ListViewItemStates.Focused)!=0)
-                ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(bounds,-2,-2));
+                    e.Graphics.FillRectangle(accent,e.Bounds.Left,e.Bounds.Top,3,e.Bounds.Height-1);
+
+            if (Focused && ShowFocusCues && FocusedItem?.Index==e.ItemIndex)
+            {
+                var focus=Rectangle.FromLTRB(e.Bounds.Left,e.Bounds.Top,left,e.Bounds.Bottom);
+                ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(focus,-2,-2));
+            }
+        }
+
+        private void PaintItemCell(Graphics graphics,Rectangle bounds,string value,int column,Color background)
+        {
+            bool badge=folderTable ? column>=3 : column==3;
+            if (!badge)
+            {
+                PaintCell(graphics,bounds,value,background,Ui.Navy,8);
+                return;
+            }
+
+            PaintCell(graphics,bounds,"",background,Ui.Navy,8);
+            int height=Math.Min(bounds.Height-4,Font.Height+4);
+            int width=Math.Min(bounds.Width-10,TextRenderer.MeasureText(value,Font).Width+9);
+            if (width<=0 || height<=0) return;
+            bool highlight=value=="対象外" || value=="今回分" || value=="追加済み" || (!folderTable && value!="元");
+            var chip=new Rectangle(bounds.Left+5,bounds.Top+(bounds.Height-height)/2,width,height);
+            HistoryUi.FillRound(graphics,chip,5,highlight ? Color.FromArgb(218,237,231) : HistoryUi.Soft);
+            TextRenderer.DrawText(graphics,value,Font,chip,highlight ? Ui.Teal : Ui.Muted,
+                HistoryUi.TextFlags|TextFormatFlags.HorizontalCenter);
         }
 
         private void PaintCell(Graphics graphics,Rectangle bounds,string text,Color background,Color foreground,int padding)

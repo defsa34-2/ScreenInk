@@ -10,24 +10,29 @@ namespace ScreenInk
             Mint=Color.FromArgb(147,240,202), Paper=Color.FromArgb(247,249,248), Muted=Color.FromArgb(82,101,103),
             Border=Color.FromArgb(214,225,224);
         internal static readonly Font Body=new Font("Yu Gothic UI",10f);
-        private static readonly Bitmap Checkerboard=CreateCheckerboard();
+        private static readonly Bitmap Checkerboard=CreateCheckerboard(Color.White,Color.WhiteSmoke);
+        private static readonly Bitmap PreviewCheckerboard=CreateCheckerboard(
+            Color.FromArgb(245,247,247),Color.FromArgb(222,228,228));
 
-        private static Bitmap CreateCheckerboard()
+        private static Bitmap CreateCheckerboard(Color light,Color dark)
         {
             const int square=12;
             var tile=new Bitmap(square*2,square*2);
             using (var graphics=Graphics.FromImage(tile))
             {
-                graphics.Clear(Color.White);
-                graphics.FillRectangle(Brushes.WhiteSmoke,0,0,square,square);
-                graphics.FillRectangle(Brushes.WhiteSmoke,square,square,square,square);
+                using (var brush=new SolidBrush(dark))
+                {
+                    graphics.Clear(light);
+                    graphics.FillRectangle(brush,0,0,square,square);
+                    graphics.FillRectangle(brush,square,square,square,square);
+                }
             }
             return tile;
         }
 
-        internal static void PaintCheckerboard(Graphics graphics,Rectangle bounds)
+        internal static void PaintCheckerboard(Graphics graphics,Rectangle bounds,bool preview=false)
         {
-            using (var brush=new TextureBrush(Checkerboard))
+            using (var brush=new TextureBrush(preview ? PreviewCheckerboard : Checkerboard))
                 graphics.FillRectangle(brush,bounds);
         }
         internal static Label Text(string text,int size=10,bool bold=false)

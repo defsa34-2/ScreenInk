@@ -229,7 +229,7 @@ namespace ScreenInk
             try
             {
                 if (image!=null) e.Graphics.ExcludeClip(ImageBounds());
-                Ui.PaintCheckerboard(e.Graphics,e.ClipRectangle);
+                Ui.PaintCheckerboard(e.Graphics,e.ClipRectangle,preview:true);
             }
             finally { e.Graphics.Restore(state); }
         }
