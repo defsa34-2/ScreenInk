@@ -814,8 +814,11 @@ jobs:
             if ([Math]::Abs($footerActionTop - $footerCloseTop) -gt 8) {
               throw "Preview footer buttons must share a row: $footerActionTop / $footerCloseTop."
             }
-            foreach ($row in $list.Items) {
-              if ($row.SubItems[2].Text -ne '1560 × 400') { throw 'The preview list must display all archived image dimensions.' }
+            for ($row = 0; $row -lt $list.VirtualListSize; $row++) {
+              $expectedSize = '1560 ' + [char]0x00D7 + ' 400'
+              if ($list.Items[$row].SubItems[2].Text -ne $expectedSize) {
+                throw 'The preview list must display all archived image dimensions.'
+              }
             }
             $columnClick = [Windows.Forms.ListView].GetMethod('OnColumnClick', $flags)
             $clickHeader = [Windows.Forms.ColumnClickEventArgs]::new(0)
