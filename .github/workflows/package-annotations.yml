@@ -488,6 +488,12 @@ jobs:
             $null = $openFolder.Invoke($history, @($paths[2]))
             $null = $openFolder.Invoke($history, @($paths[2]))
             $null = $openFolder.Invoke($history, @($paths[3]))
+            $size = $entry.GetType().GetProperty('Size', $flags)
+            foreach ($loaded in $snapshot.Invoke($history, $null)) {
+              if ($size.GetValue($loaded) -ne $image.Size) {
+                throw 'Archived image dimensions must be available before opening the preview.'
+              }
+            }
             $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
             $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@($null, '', $dir, $history, $false, $null))
             $persist = [Action[int]]{ param($days) }
@@ -802,6 +808,15 @@ jobs:
             [Windows.Forms.Application]::DoEvents()
             $list = $formType.GetField('historyList', $flags).GetValue($form)
             $button = $form.Controls.Find('exportHistoryToExcel', $true)[0]
+            $close = $form.Controls.Find('closePreview', $true)[0]
+            $footerActionTop = $button.PointToScreen([Drawing.Point]::Empty).Y
+            $footerCloseTop = $close.PointToScreen([Drawing.Point]::Empty).Y
+            if ([Math]::Abs($footerActionTop - $footerCloseTop) -gt 8) {
+              throw "Preview footer buttons must share a row: $footerActionTop / $footerCloseTop."
+            }
+            foreach ($row in $list.Items) {
+              if ($row.SubItems[2].Text -ne '1560 × 400') { throw 'The preview list must display all archived image dimensions.' }
+            }
             $columnClick = [Windows.Forms.ListView].GetMethod('OnColumnClick', $flags)
             $clickHeader = [Windows.Forms.ColumnClickEventArgs]::new(0)
             $getChecked = $formType.GetMethod('CheckedExcelEntries',$flags)

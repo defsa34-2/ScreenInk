@@ -288,27 +288,28 @@ namespace ScreenInk
             bitmap=bmp; this.folder=folder; this.history=history; currentEntry=selectedEntry;
             historyEntries=new List<CaptureHistoryEntry>(history.Snapshot());
             Text="ScreenInk  |  プレビュー"; Icon=Ui.AppIcon(); Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi;
-            StartPosition=FormStartPosition.CenterScreen; ClientSize=new Size(970,610); MinimumSize=new Size(630,410);
+            StartPosition=FormStartPosition.CenterScreen; ClientSize=new Size(970,610); MinimumSize=new Size(665,410);
             var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=Padding.Empty,BackColor=Ui.Paper };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            var imagePanel=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Margin=Padding.Empty };
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,54));
+            var imagePanel=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Margin=Padding.Empty,
+                BackColor=HistoryUi.Surface };
             imagePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             imagePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             imagePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             imagePanel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            imagePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            imagePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            imagePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,47));
             viewport=new PreviewInkViewport(bitmap) { Dock=DockStyle.Fill, Margin=Padding.Empty };
-            var smaller=Ui.Button("−",delegate { StepZoom(false); });
-            var larger=Ui.Button("＋",delegate { StepZoom(true); });
+            var smaller=HistoryUi.Button("−",delegate { StepZoom(false); });
+            var larger=HistoryUi.Button("＋",delegate { StepZoom(true); });
             smaller.AccessibleName="縮小"; larger.AccessibleName="拡大";
-            var zoomChoice=PenChoice("表示倍率",126);
+            var zoomChoice=PenChoice("表示倍率",76);
             int[] presets={25,50,75,100,125,150,200,400};
             zoomChoice.Items.Add("100%");
             foreach (int percent in presets) zoomChoice.Items.Add(percent+"%");
             zoomChoice.Items.Add("幅に合わせる");
+            zoomChoice.DropDownWidth=134;
             zoomChoice.SelectedIndex=0;
             zoomChoice.SelectionChangeCommitted+=delegate
             {
@@ -325,19 +326,24 @@ namespace ScreenInk
                 larger.Enabled=scale<ZoomLevels[ZoomLevels.Length-1]-0.00001;
             };
             dimensions.Text=bmp==null ? "" : bmp.Width+" × "+bmp.Height+" px";
-            header=Ui.Row(smaller,zoomChoice,larger,Ui.Button("ウィンドウに合わせる",delegate { viewport.Fit(); }),dimensions);
-            header.Padding=new Padding(10,6,8,0); imagePanel.Controls.Add(header,0,0);
+            dimensions.ForeColor=Ui.Muted;
+            header=HistoryUi.Tools(HistoryUi.Group(smaller,zoomChoice,larger),
+                HistoryUi.Button("ウィンドウに合わせる",delegate { viewport.Fit(); }),dimensions);
+            header.Padding=new Padding(10,8,8,2);
+            imagePanel.Controls.Add(header,0,0);
             header.Enabled=bmp!=null;
 
-            browseMode=Ui.Button("閲覧",SelectBrowseMode);
-            penMode=new CheckBox { Text="描画",Appearance=Appearance.Button,AutoSize=true,FlatStyle=FlatStyle.Flat,
-                MinimumSize=new Size(62,32),TextAlign=ContentAlignment.MiddleCenter,UseVisualStyleBackColor=false,
-                Name="previewPenMode", Padding=new Padding(7,1,7,1),Anchor=AnchorStyles.Left };
+            browseMode=HistoryUi.Button("閲覧",SelectBrowseMode);
+            penMode=new HistoryToggle(false) { Text="描画",Appearance=Appearance.Button,AutoSize=true,FlatStyle=FlatStyle.Flat,
+                MinimumSize=new Size(49,33),TextAlign=ContentAlignment.MiddleCenter,UseVisualStyleBackColor=false,
+                Name="previewPenMode",Padding=new Padding(4,1,4,1),Anchor=AnchorStyles.Left,Cursor=Cursors.Hand };
+            penMode.FlatAppearance.BorderSize=0;
             penMode.CheckedChanged+=delegate { UpdatePenToolbar(); };
-            shapeChoice=PenChoice("図形",124);
+            shapeChoice=PenChoice("図形",107);
             shapeChoice.Items.AddRange(Ink.ShapeNames);
             shapeChoice.SelectedIndexChanged+=delegate { viewport.Shape=(PenShape)shapeChoice.SelectedIndex; };
-            colorChoice=PenChoice("色",112);
+            colorChoice=PenChoice("色",50);
+            colorChoice.DropDownWidth=108;
             colorChoice.DrawMode=DrawMode.OwnerDrawFixed;
             colorChoice.DrawItem+=DrawPenColor;
             colorChoice.SelectedIndexChanged+=delegate
@@ -346,18 +352,20 @@ namespace ScreenInk
                 penSettings.ColorIndex=colorChoice.SelectedIndex;
                 viewport.RefreshPenCursor();
             };
-            widthChoice=PenChoice("太さ",72);
+            widthChoice=PenChoice("太さ",61);
             widthChoice.SelectedIndexChanged+=delegate
             {
                 if (widthChoice.SelectedIndex<0) return;
                 penSettings.WidthIndex=widthChoice.SelectedIndex;
                 viewport.RefreshPenCursor();
             };
-            undoButton=Ui.Button("元に戻す",delegate { viewport.Undo(); });
-            saveEditsButton=Ui.Button("編集版を履歴に保存",delegate { SaveEdits(); },true);
+            undoButton=HistoryUi.Button("元に戻す",delegate { viewport.Undo(); });
+            saveEditsButton=HistoryUi.Button("編集版を履歴に保存",delegate { SaveEdits(); },true);
             saveEditsButton.Name="saveHistoryEdits";
-            penToolbar=Ui.Row(browseMode,penMode,shapeChoice,colorChoice,widthChoice,undoButton,saveEditsButton,editState);
-            penToolbar.Padding=new Padding(10,0,8,4);
+            penToolbar=HistoryUi.Tools(HistoryUi.Group(browseMode,penMode),shapeChoice,colorChoice,widthChoice,
+                undoButton,saveEditsButton,editState);
+            penToolbar.Padding=new Padding(10,0,8,7);
+            penToolbar.Paint+=(sender,e)=>HistoryUi.Separator(e.Graphics,penToolbar.ClientRectangle,false);
             editState.ForeColor=Color.SaddleBrown;
             imagePanel.Controls.Add(penToolbar,0,1);
             viewport.EditsChanged+=UpdatePenToolbar;
@@ -365,9 +373,14 @@ namespace ScreenInk
             UpdatePenToolbar();
 
             panes=new SplitContainer { Dock=DockStyle.Fill,Size=ClientSize,SplitterWidth=7,FixedPanel=FixedPanel.Panel1,
-                Panel1MinSize=242,Panel2MinSize=310,SplitterDistance=324,BackColor=Ui.Border };
-            panes.Panel1.BackColor=Ui.Paper;
-            panes.Panel2.BackColor=Ui.Paper;
+                Panel1MinSize=242,Panel2MinSize=355,SplitterDistance=324,BackColor=HistoryUi.Soft };
+            panes.Panel1.BackColor=HistoryUi.Surface;
+            panes.Panel2.BackColor=HistoryUi.Surface;
+            panes.Paint+=(sender,e)=>
+            {
+                Rectangle grip=panes.SplitterRectangle;
+                HistoryUi.FillRound(e.Graphics,new Rectangle(grip.Left+(grip.Width-3)/2,grip.Top+grip.Height/2-14,3,28),1,Ui.Border);
+            };
             panes.Panel1.Controls.Add(BuildHistoryList());
             panes.Panel2.Controls.Add(imagePanel);
             imagePanel.Controls.Add(viewport,0,2);
@@ -376,34 +389,44 @@ namespace ScreenInk
             if (selectedEntry!=null && string.IsNullOrEmpty(initialStatus)) initialStatus=HistoryStatus(selectedEntry);
             status=new Label { AutoEllipsis=true, Text=initialStatus, Dock=DockStyle.Fill,Height=24,
                 ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft };
-            status.Padding=new Padding(10,0,0,0);
-            imagePanel.Controls.Add(status,0,3);
-            copyButton=Ui.Button("画像をコピー",delegate { TryCopy(); });
-            saveButton=Ui.Button("PNGで保存…",delegate { SaveAs(); });
+            status.Padding=new Padding(6,0,0,0);
+            status.Font=HistoryUi.Small;
+            copyButton=HistoryUi.Button("画像をコピー",delegate { TryCopy(); });
+            saveButton=HistoryUi.Button("PNGで保存…",delegate { SaveAs(); });
             copyButton.Enabled=saveButton.Enabled=bmp!=null;
-            deleteButton=Ui.Button("画像を削除…",DeleteSelectedImage);
+            deleteButton=HistoryUi.Button("画像を削除…",DeleteSelectedImage,danger:true);
             deleteButton.Name="deleteHistoryImage";
-            deleteButton.ForeColor=Color.Firebrick;
             deleteButton.Enabled=currentEntry!=null;
-            var imageActions=Ui.Row(deleteButton,saveButton,copyButton);
-            imageActions.FlowDirection=FlowDirection.RightToLeft;
-            imagePanel.Controls.Add(imageActions,0,4);
+            var imageActions=new TableLayoutPanel { Dock=DockStyle.Fill,Margin=Padding.Empty,
+                Padding=new Padding(4,5,3,3),ColumnCount=2,RowCount=1,BackColor=HistoryUi.Surface };
+            imageActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            imageActions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            imageActions.Controls.Add(status,0,0);
+            var singleImageTools=HistoryUi.Tools(copyButton,saveButton,deleteButton);
+            singleImageTools.WrapContents=false;
+            imageActions.Controls.Add(singleImageTools,1,0);
+            imageActions.Paint+=(sender,e)=>HistoryUi.Separator(e.Graphics,imageActions.ClientRectangle,true);
+            imagePanel.Controls.Add(imageActions,0,3);
 
-            excelButton=Ui.Button("Excelに出力…",ExportHistoryToExcel,true);
+            excelButton=HistoryUi.Button("Excelに出力…",ExportHistoryToExcel,true);
             excelButton.Name="exportHistoryToExcel";
-            batchButton=Ui.Button("一括操作 ▾",OpenBatchMenu);
+            batchButton=HistoryUi.Button("一括操作 ▾",OpenBatchMenu);
             batchButton.Name="batchHistoryActions";
             batchMenu=new ContextMenuStrip();
             batchMenu.Items.Add("PNGで一括保存…",null,SaveCheckedImages);
             batchMenu.Items.Add("一括削除…",null,DeleteCheckedImages).ForeColor=Color.Firebrick;
-            var footer=new TableLayoutPanel { Dock=DockStyle.Fill,AutoSize=true,ColumnCount=2,RowCount=1,
-                Padding=new Padding(10,4,8,2),Margin=Padding.Empty };
+            var footer=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,
+                Padding=new Padding(10,6,8,4),Margin=Padding.Empty,BackColor=HistoryUi.Surface };
+            footer.Paint+=(sender,e)=>HistoryUi.Separator(e.Graphics,footer.ClientRectangle,true);
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            var closeButton=Ui.Button("閉じる",delegate { Close(); });
+            var closeButton=HistoryUi.Button("閉じる",delegate { Close(); });
             closeButton.Name="closePreview";
             closeButton.Anchor=AnchorStyles.Right;
-            footer.Controls.Add(Ui.Row(checkedCount,excelButton,batchButton),0,0);
+            var outputTools=HistoryUi.Tools(checkedCount,excelButton,batchButton);
+            outputTools.Anchor=AnchorStyles.Left;
+            outputTools.Dock=DockStyle.None;
+            footer.Controls.Add(outputTools,0,0);
             footer.Controls.Add(closeButton,1,0);
             layout.Controls.Add(footer,0,1);
             Controls.Add(layout);
@@ -422,8 +445,8 @@ namespace ScreenInk
 
         private static ComboBox PenChoice(string label,int width)
         {
-            return new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList, Width=width,
-                Anchor=AnchorStyles.Left,AccessibleName=label };
+            return new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,Width=width,FlatStyle=FlatStyle.Flat,
+                BackColor=Color.White,ForeColor=Ui.Navy,Anchor=AnchorStyles.Left,AccessibleName=label };
         }
 
         internal void ConfigurePen(Settings settings,PenShape shape)
@@ -448,7 +471,8 @@ namespace ScreenInk
             using (var brush=new SolidBrush(ColorTranslator.FromHtml(label))) e.Graphics.FillRectangle(brush,swatch);
             e.Graphics.DrawRectangle(Pens.DimGray,swatch);
             var textBounds=Rectangle.FromLTRB(swatch.Right+5,e.Bounds.Top,e.Bounds.Right,e.Bounds.Bottom);
-            TextRenderer.DrawText(e.Graphics,label,e.Font,textBounds,e.ForeColor,TextFormatFlags.VerticalCenter);
+            if ((e.State&DrawItemState.ComboBoxEdit)==0)
+                TextRenderer.DrawText(e.Graphics,label,e.Font,textBounds,e.ForeColor,TextFormatFlags.VerticalCenter);
             e.DrawFocusRectangle();
         }
 
@@ -457,27 +481,26 @@ namespace ScreenInk
             bool canEdit=currentEntry!=null;
             penToolbar.Enabled=canEdit;
             viewport.PenEnabled=canEdit && penMode.Checked;
-            browseMode.BackColor=penMode.Checked ? Color.White : Ui.Mint;
-            penMode.BackColor=penMode.Checked ? Ui.Teal : Color.White;
-            penMode.FlatAppearance.CheckedBackColor=Ui.Teal;
-            penMode.ForeColor=penMode.Checked ? Color.White : Ui.Navy;
+            HistoryUi.SelectMode(browseMode,!penMode.Checked);
             editState.Visible=undoButton.Enabled=saveEditsButton.Enabled=canEdit && viewport.HasEdits;
         }
 
         private Control BuildHistoryList()
         {
-            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=3,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(8,5,6,4) };
+            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=3,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(10,5,8,0),BackColor=HistoryUi.Surface };
             panel.Name="historyPanel";
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             historyCount.Text="履歴（"+historyEntries.Count+"件）";
             panel.Controls.Add(historyCount,0,0);
-            var manageFolder=Ui.Button("フォルダー管理…",ManageHistoryFolders);
+            var manageFolder=HistoryUi.Button("フォルダー管理…",ManageHistoryFolders);
             manageFolder.Name="manageHistoryFolders";
-            var openFolder=Ui.Button("保存場所を開く",OpenHistoryFolder);
+            var openFolder=HistoryUi.Button("保存場所を開く",OpenHistoryFolder);
             openFolder.Name="openHistoryFolder";
-            panel.Controls.Add(Ui.Row(manageFolder,openFolder),0,1);
+            var folderTools=HistoryUi.Tools(manageFolder,openFolder);
+            folderTools.Padding=new Padding(0,0,0,6);
+            panel.Controls.Add(folderTools,0,1);
 
             historyList=new HistoryListView
             {
@@ -485,13 +508,13 @@ namespace ScreenInk
                 HideSelection=false, ShowItemToolTips=true, Dock=DockStyle.Fill, Margin=Padding.Empty,
                 AccessibleName="キャプチャ履歴"
             };
-            historyList.Columns.Add("☐ 選択",56);
+            historyList.Columns.Add("☐ 選択",66);
             historyList.ColumnClick+=delegate(object sender,ColumnClickEventArgs e)
             {
                 if (e.Column==0) SetAllExcelChecks(checkedForExcel.Count<historyEntries.Count);
             };
-            historyList.Columns.Add("撮影日時",111);
-            historyList.Columns.Add("画像サイズ",86);
+            historyList.Columns.Add("撮影日時",106);
+            historyList.Columns.Add("画像サイズ",85);
             historyList.Columns.Add("版",38);
             historyList.ExportCheckToggled+=ToggleExcelCheck;
             historyList.RetrieveVirtualItem+=(sender,e)=>
@@ -500,7 +523,7 @@ namespace ScreenInk
                 var entry=historyEntries[e.ItemIndex];
                 e.Item=new ListViewItem(new[] { checkedForExcel.Contains(entry.FilePath) ? "☑" : "☐",
                     entry.CapturedAt.ToString("MM/dd HH:mm:ss"),
-                    entry.Size.IsEmpty ? "" : entry.Size.Width+" × "+entry.Size.Height,
+                    entry.Size.IsEmpty ? "—" : entry.Size.Width+" × "+entry.Size.Height,
                     entry.EditNumber==0 ? "元" : entry.EditNumber.ToString("000") });
                 e.Item.ToolTipText=entry.FilePath;
             };

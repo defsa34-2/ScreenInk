@@ -3,7 +3,7 @@ using System.Windows.Forms;
 
 namespace ScreenInk
 {
-    internal sealed class HistoryListView : ListView
+    internal sealed class HistoryListView : HistoryTable
     {
         internal event Action<int> ExportCheckToggled;
 

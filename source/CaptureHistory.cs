@@ -182,9 +182,40 @@ namespace ScreenInk
                 .Where(IsPng)
                 .Where(path=>(File.GetAttributes(path)&FileAttributes.ReparsePoint)==0)
                 .OrderByDescending(path=>path,StringComparer.OrdinalIgnoreCase)
-                .Select(path=>new CaptureHistoryEntry(path,Size.Empty,Path.GetFileName(path),false,false)).ToArray();
+                .Select(path=>new CaptureHistoryEntry(path,ReadPngSize(path),Path.GetFileName(path),false,false)).ToArray();
             entries.AddRange(archived);
             openedFolders.Add(folder);
+        }
+
+        private static readonly byte[] PngHeader={137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82};
+
+        private Size ReadPngSize(string path)
+        {
+            try
+            {
+                // The first PNG chunk (IHDR) contains the dimensions before any compressed pixel data.
+                using (var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete,256))
+                using (var reader=new BinaryReader(stream))
+                {
+                    byte[] header=reader.ReadBytes(24);
+                    if (header.Length!=24) return Size.Empty;
+                    for (int i=0;i<PngHeader.Length;i++)
+                        if (header[i]!=PngHeader[i]) return Size.Empty;
+                    int width=ReadBigEndianInt32(header,16);
+                    int height=ReadBigEndianInt32(header,20);
+                    return width>0 && height>0 ? new Size(width,height) : Size.Empty;
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                log("Could not read capture dimensions: "+path+" "+ex.Message);
+                return Size.Empty;
+            }
+        }
+
+        private static int ReadBigEndianInt32(byte[] bytes,int offset)
+        {
+            return (bytes[offset]<<24)|(bytes[offset+1]<<16)|(bytes[offset+2]<<8)|bytes[offset+3];
         }
 
         internal string[] ListFolders()
