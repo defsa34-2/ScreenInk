@@ -25,14 +25,16 @@ namespace ScreenInk
         {
             this.history=history;
             this.applyRetention=applyRetention;
-            Text="ScreenInk  |  履歴フォルダーの管理";
+            Text="ScreenInk  |  履歴フォルダーの管理"; Icon=Ui.AppIcon();
             Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi; StartPosition=FormStartPosition.CenterParent;
-            ClientSize=new Size(820,480); MinimumSize=new Size(665,330); ShowInTaskbar=false; BackColor=Ui.Paper;
+            ClientSize=new Size(820,480); MinimumSize=new Size(665,405); ShowInTaskbar=false; BackColor=Ui.Paper;
             var layout=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=5, Padding=new Padding(16) };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            for (int i=0;i<3;i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,44));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,118));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,42));
             layout.Controls.Add(Ui.Row(Ui.Text("履歴フォルダー",12,true),
                 Ui.Text("Ctrl＋クリックで複数選択・Shift＋クリックで範囲選択",9)),0,0);
 
@@ -51,7 +53,7 @@ namespace ScreenInk
             removeProtection.Name="unprotectSelectedFolders";
             selectedCount=Ui.Text("",9);
             toggleFolder=Ui.Button("履歴一覧に追加",ToggleSelectedFolder,true);
-            var actions=new TableLayoutPanel { Dock=DockStyle.Fill,AutoSize=true,ColumnCount=2,RowCount=1 };
+            var actions=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty };
             actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             actions.Controls.Add(Ui.Row(Ui.Text("自動削除",9,true),keep,removeProtection,selectedCount),0,0);
@@ -64,8 +66,11 @@ namespace ScreenInk
                 Width=92, Anchor=AnchorStyles.Left, AccessibleName="保持日数", Name="historyRetentionDays" };
             apply=Ui.Button("適用",ApplyRetention);
             apply.Name="applyHistoryRetention";
-            var settings=new TableLayoutPanel { Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,RowCount=3,
-                BackColor=Color.White,Padding=new Padding(10),Margin=new Padding(0,8,0,6) };
+            var settings=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,
+                BackColor=Color.White,Padding=new Padding(10),Margin=new Padding(0,6,0,4) };
+            settings.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            settings.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            settings.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             settings.Controls.Add(Ui.Text("全体の自動削除設定",11,true),0,0);
             settings.Controls.Add(Ui.Text("「対象」のフォルダーは最終作業日を基準に整理します。今回分は起動中は削除されません。",9),0,1);
             settings.Controls.Add(Ui.Row(autoDelete,Ui.Text("保持日数",9),retention,Ui.Text("日",9),apply),0,2);

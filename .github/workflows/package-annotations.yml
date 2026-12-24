@@ -504,6 +504,16 @@ jobs:
                 throw 'History folders must be sorted by descending folder name regardless of the work date.'
               }
               $foldersWindow.Show()
+              [Windows.Forms.Application]::DoEvents()
+              $folderList = $folderRows[0].ListView
+              if ($folderList.Height -lt $foldersWindow.ClientSize.Height * 0.36) {
+                throw "The folder list is too short at the initial size: $($folderList.Height) px."
+              }
+              $initialListHeight = $folderList.Height
+              $foldersWindow.Height += 60
+              if ($folderList.Height -lt $initialListHeight + 55) {
+                throw 'Extra dialog height must go to the folder list.'
+              }
               $retentionInput = $foldersWindow.Controls.Find('historyRetentionDays', $true)[0]
               $retentionInput.Value = 30
               $foldersWindow.Controls.Find('historyAutoDelete', $true)[0].Checked = $true
@@ -800,6 +810,25 @@ jobs:
             if (!$button.Enabled -or $getChecked.Invoke($form,$null).Count -ne 4) { throw 'Checking all history did not work.' }
             $columnClick.Invoke($list, @($clickHeader))
             if ($button.Enabled -or $getChecked.Invoke($form,$null).Count -ne 0) { throw 'Clearing all history checks did not work.' }
+
+            $batchButton = $form.Controls.Find('batchHistoryActions', $true)[0]
+            $batchMenu = $formType.GetField('batchMenu', $flags).GetValue($form)
+            $checkedPaths = $formType.GetField('checkedForExcel', $flags).GetValue($form)
+            foreach ($item in $batchMenu.Items) {
+              $columnClick.Invoke($list, @($clickHeader))
+              $batchButton.PerformClick()
+              if (!$batchMenu.Visible) { throw 'The batch menu did not open.' }
+              # Selection is cleared only for dispatch verification so command handlers skip modal dialogs.
+              $checkedPaths.Clear()
+              $batchMenu.Close([Windows.Forms.ToolStripDropDownCloseReason]::ItemClicked)
+              if ($batchMenu.IsDisposed) { throw 'The batch menu was disposed before command dispatch.' }
+              $script:batchClicks = 0
+              $onBatchClick = [EventHandler]{ $script:batchClicks++ }
+              $item.add_Click($onBatchClick)
+              $item.PerformClick()
+              $item.remove_Click($onBatchClick)
+              if ($script:batchClicks -ne 1) { throw 'The batch menu command did not dispatch.' }
+            }
 
             $formType.GetMethod('SelectHistoryIndex',$flags).Invoke($form,@(2))
             $viewed = $formType.GetField('currentEntry',$flags).GetValue($form)

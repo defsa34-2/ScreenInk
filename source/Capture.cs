@@ -267,6 +267,7 @@ namespace ScreenInk
         private readonly HashSet<string> checkedForExcel=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private CaptureHistoryEntry currentEntry;
         private Button deleteButton,excelButton,batchButton;
+        private readonly ContextMenuStrip batchMenu;
         private readonly Label checkedCount=Ui.Text("",9,true);
         private readonly Label editState=Ui.Text("未保存の描画",9,true);
         private readonly Button copyButton,saveButton,saveEditsButton,undoButton;
@@ -392,6 +393,9 @@ namespace ScreenInk
             excelButton.Name="exportHistoryToExcel";
             batchButton=Ui.Button("一括操作 ▾",OpenBatchMenu);
             batchButton.Name="batchHistoryActions";
+            batchMenu=new ContextMenuStrip();
+            batchMenu.Items.Add("PNGで一括保存…",null,SaveCheckedImages);
+            batchMenu.Items.Add("一括削除…",null,DeleteCheckedImages).ForeColor=Color.Firebrick;
             var footer=new TableLayoutPanel { Dock=DockStyle.Fill,AutoSize=true,ColumnCount=2,RowCount=1,
                 Padding=new Padding(10,4,8,2),Margin=Padding.Empty };
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -552,11 +556,7 @@ namespace ScreenInk
 
         private void OpenBatchMenu(object sender,EventArgs e)
         {
-            var menu=new ContextMenuStrip();
-            menu.Items.Add("PNGで一括保存…",null,SaveCheckedImages);
-            menu.Items.Add("一括削除…",null,DeleteCheckedImages).ForeColor=Color.Firebrick;
-            menu.Closed+=delegate { menu.Dispose(); };
-            menu.Show(batchButton,new Point(0,0),ToolStripDropDownDirection.AboveRight);
+            batchMenu.Show(batchButton,new Point(0,0),ToolStripDropDownDirection.AboveRight);
         }
 
         private void SaveCheckedImages(object sender,EventArgs e)
@@ -981,7 +981,11 @@ namespace ScreenInk
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if (disposing) bitmap?.Dispose();
+            if (disposing)
+            {
+                batchMenu?.Dispose();
+                bitmap?.Dispose();
+            }
         }
     }
     internal sealed class PendingPreviewEditsDialog : Form
