@@ -506,6 +506,18 @@ jobs:
               $foldersWindow.Show()
               $retentionInput = $foldersWindow.Controls.Find('historyRetentionDays', $true)[0]
               $retentionInput.Value = 30
+              $foldersWindow.Controls.Find('historyAutoDelete', $true)[0].Checked = $true
+              $isProtected = $type.GetMethod('IsProtected', $flags)
+              $folderRows[1].Selected = $true
+              $folderRows[3].Selected = $true
+              $foldersWindow.Controls.Find('protectSelectedFolders', $true)[0].PerformClick()
+              if (!$isProtected.Invoke($history, @($current)) -or !$isProtected.Invoke($history, @($paths[4]))) {
+                throw 'Batch protection must include the current folder.'
+              }
+              $foldersWindow.Controls.Find('unprotectSelectedFolders', $true)[0].PerformClick()
+              if ($isProtected.Invoke($history, @($current)) -or $isProtected.Invoke($history, @($paths[4]))) {
+                throw 'Batch unprotection must update both selected folders.'
+              }
               if ($retentionProperty.GetValue($history) -ne 0 -or !(Test-Path -LiteralPath $paths[1])) {
                 throw 'Editing the retention input must not apply it immediately.'
               }
@@ -521,7 +533,7 @@ jobs:
               throw 'Archived images must be added once and browsing must not change expiration.'
             }
             $panel = $preview.Controls.Find('historyPanel', $true)[0]
-            foreach ($name in @('manageHistoryFolders', 'openHistoryFolder', 'deleteHistoryImage')) {
+            foreach ($name in @('manageHistoryFolders', 'openHistoryFolder')) {
               if ($panel.Controls.Find($name, $true).Length -ne 1) { throw "Missing history panel action: $name" }
             }
             $archived = $entries[3]
@@ -631,9 +643,7 @@ jobs:
             }
             & $draw 70 50 10 10
             if ($hasEdits.GetValue($view) -or $save.Enabled) { throw 'Pen mode must start off.' }
-            if (!$mode.Text.EndsWith('OFF')) { throw 'The disabled pen mode should display its state.' }
             $mode.Checked = $true
-            if (!$mode.Text.EndsWith('ON')) { throw 'The enabled pen mode should display its state.' }
             $move.Invoke($view, @((& $point 50 50)))
             $penCursor = $viewType.GetField('penCursorHandle', $flags)
             if ($penCursor.GetValue($view) -eq [IntPtr]::Zero -or $view.Cursor.Handle -ne $penCursor.GetValue($view)) {
@@ -782,13 +792,13 @@ jobs:
             [Windows.Forms.Application]::DoEvents()
             $list = $formType.GetField('historyList', $flags).GetValue($form)
             $button = $form.Controls.Find('exportHistoryToExcel', $true)[0]
-            $checkAll = $form.Controls.Find('checkAllHistoryForExcel', $true)[0]
-            $clear = $form.Controls.Find('clearExcelHistoryChecks', $true)[0]
+            $columnClick = [Windows.Forms.ListView].GetMethod('OnColumnClick', $flags)
+            $clickHeader = [Windows.Forms.ColumnClickEventArgs]::new(0)
             $getChecked = $formType.GetMethod('CheckedExcelEntries',$flags)
             if ($button.Enabled -or $getChecked.Invoke($form,$null).Count -ne 0) { throw 'Export must wait for checked images.' }
-            $checkAll.PerformClick()
+            $columnClick.Invoke($list, @($clickHeader))
             if (!$button.Enabled -or $getChecked.Invoke($form,$null).Count -ne 4) { throw 'Checking all history did not work.' }
-            $clear.PerformClick()
+            $columnClick.Invoke($list, @($clickHeader))
             if ($button.Enabled -or $getChecked.Invoke($form,$null).Count -ne 0) { throw 'Clearing all history checks did not work.' }
 
             $formType.GetMethod('SelectHistoryIndex',$flags).Invoke($form,@(2))
@@ -822,6 +832,17 @@ jobs:
             }
             $writer = $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static)
             $writer.Invoke($null,[object[]]@($filename,$selected))
+            $copyDir = [IO.Directory]::CreateDirectory([IO.Path]::Combine($dir, 'copies')).FullName
+            $copy = $formType.GetMethod('SaveImagesToFolder', $static)
+            $errors = [System.Collections.Generic.List[string]]::new()
+            foreach ($attempt in 1..2) {
+              if ($copy.Invoke($null, [object[]]@($selected,$copyDir,$errors)) -ne 3 -or $errors.Count) {
+                throw 'Batch PNG save must copy every checked image.'
+              }
+            }
+            if ([IO.Directory]::GetFiles($copyDir, '*.png').Length -ne 6) {
+              throw 'Batch PNG save must preserve previously exported files.'
+            }
           }
           finally { $form.Dispose(); $history.Dispose() }
 

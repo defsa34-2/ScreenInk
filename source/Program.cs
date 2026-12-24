@@ -82,6 +82,7 @@ namespace ScreenInk
         private SettingsForm editor;
         private PreviewForm preview;
         private Size? previewSize;
+        private int? previewHistoryWidth;
         private ScrollCapture scrollCapture;
         private bool selectingScroll;
         private Rectangle scrollArea;
@@ -672,11 +673,13 @@ namespace ScreenInk
             window.ConfigurePen(settings,overlay.Shape);
             window.PersistHistoryRetentionDays=SaveHistoryRetentionDays;
             if (previewSize.HasValue) window.Size=previewSize.Value;
+            if (previewHistoryWidth.HasValue) window.RestoreHistoryPaneWidth(previewHistoryWidth.Value);
             if (partial) window.Text="ScreenInk  |  途中までのスクロール撮影";
             window.FormClosed+=delegate
             {
                 Size size=window.WindowState==FormWindowState.Normal ? window.Size : window.RestoreBounds.Size;
                 if (size.Width>0 && size.Height>0) previewSize=size;
+                previewHistoryWidth=window.HistoryPaneWidth;
                 preview=null;
                 RestoreMode();
             };

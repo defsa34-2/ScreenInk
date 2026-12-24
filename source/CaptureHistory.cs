@@ -194,6 +194,12 @@ namespace ScreenInk
                 : Array.Empty<string>();
         }
 
+        internal int CountImages(string folder)
+        {
+            return Directory.EnumerateFiles(folder,"*.png").Count(path=>IsPng(path) &&
+                (File.GetAttributes(path)&FileAttributes.ReparsePoint)==0);
+        }
+
         internal DateTime GetLastWorkDate(string folder)
         {
             var files=Directory.EnumerateFiles(folder,"*.png").Where(IsPng)

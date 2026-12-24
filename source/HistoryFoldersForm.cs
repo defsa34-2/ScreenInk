@@ -10,97 +10,129 @@ namespace ScreenInk
     {
         private readonly CaptureHistory history;
         private readonly ListView folders;
-        private readonly Button keep,toggleFolder;
+        private readonly Button keep,removeProtection,toggleFolder,apply;
+        private readonly Label selectedCount;
         private readonly NumericUpDown retention;
+        private readonly CheckBox autoDelete;
         private readonly Func<int,string[],bool> applyRetention;
 
         internal string SelectedFolder
         {
-            get { return folders.SelectedItems.Count==0 ? null : (string)folders.SelectedItems[0].Tag; }
+            get { return folders.SelectedItems.Count==1 ? (string)folders.SelectedItems[0].Tag : null; }
         }
 
         internal HistoryFoldersForm(CaptureHistory history,Func<int,string[],bool> applyRetention)
         {
             this.history=history;
             this.applyRetention=applyRetention;
-            Text="ScreenInk  |  履歴フォルダー";
+            Text="ScreenInk  |  履歴フォルダーの管理";
             Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi; StartPosition=FormStartPosition.CenterParent;
-            ClientSize=new Size(610,398); MinimumSize=new Size(560,290); ShowInTaskbar=false;
-            var layout=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1,RowCount=4, Padding=new Padding(12) };
+            ClientSize=new Size(820,480); MinimumSize=new Size(665,330); ShowInTaskbar=false; BackColor=Ui.Paper;
+            var layout=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=5, Padding=new Padding(16) };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            retention=new NumericUpDown { Minimum=0, Maximum=int.MaxValue, Value=history.RetentionDays, Width=92,
-                Anchor=AnchorStyles.Left, AccessibleName="全体の保持日数", Name="historyRetentionDays" };
-            var apply=Ui.Button("適用",ApplyRetention);
-            apply.Name="applyHistoryRetention";
-            layout.Controls.Add(Ui.Row(Ui.Text("全体の保持日数",9,true),retention,Ui.Text("日（0で自動削除なし）",9),apply),0,0);
-            folders=new ListView { Dock=DockStyle.Fill, View=View.Details, FullRowSelect=true, MultiSelect=false,
+            for (int i=0;i<3;i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.Controls.Add(Ui.Row(Ui.Text("履歴フォルダー",12,true),
+                Ui.Text("Ctrl＋クリックで複数選択・Shift＋クリックで範囲選択",9)),0,0);
+
+            folders=new ListView { Dock=DockStyle.Fill, View=View.Details, FullRowSelect=true, MultiSelect=true,
                 HideSelection=false, AccessibleName="履歴フォルダー" };
-            folders.Columns.Add("フォルダー",225);
-            folders.Columns.Add("最終作業日",135);
-            folders.Columns.Add("自動削除",100);
-            folders.Columns.Add("履歴一覧",100);
-            keep=Ui.Button("自動削除しない",ToggleProtection);
-            toggleFolder=Ui.Button("一覧に追加",ToggleSelectedFolder,true);
+            folders.Columns.Add("フォルダー名 ↓",162);
+            folders.Columns.Add("画像数",70);
+            folders.Columns.Add("最終作業日",145);
+            folders.Columns.Add("自動削除",90);
+            folders.Columns.Add("履歴一覧への表示",128);
+            layout.Controls.Add(folders,0,1);
+
+            keep=Ui.Button("対象外にする",delegate { SetSelectionProtection(true); });
+            keep.Name="protectSelectedFolders";
+            removeProtection=Ui.Button("対象に戻す",delegate { SetSelectionProtection(false); });
+            removeProtection.Name="unprotectSelectedFolders";
+            selectedCount=Ui.Text("",9);
+            toggleFolder=Ui.Button("履歴一覧に追加",ToggleSelectedFolder,true);
+            var actions=new TableLayoutPanel { Dock=DockStyle.Fill,AutoSize=true,ColumnCount=2,RowCount=1 };
+            actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            actions.Controls.Add(Ui.Row(Ui.Text("自動削除",9,true),keep,removeProtection,selectedCount),0,0);
+            actions.Controls.Add(toggleFolder,1,0);
+            layout.Controls.Add(actions,0,2);
+
+            autoDelete=new CheckBox { Text="自動削除を有効にする", Checked=history.RetentionDays>0,
+                AutoSize=true, Anchor=AnchorStyles.Left, Name="historyAutoDelete" };
+            retention=new NumericUpDown { Minimum=1, Maximum=int.MaxValue, Value=history.RetentionDays==0 ? 30 : history.RetentionDays,
+                Width=92, Anchor=AnchorStyles.Left, AccessibleName="保持日数", Name="historyRetentionDays" };
+            apply=Ui.Button("適用",ApplyRetention);
+            apply.Name="applyHistoryRetention";
+            var settings=new TableLayoutPanel { Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,RowCount=3,
+                BackColor=Color.White,Padding=new Padding(10),Margin=new Padding(0,8,0,6) };
+            settings.Controls.Add(Ui.Text("全体の自動削除設定",11,true),0,0);
+            settings.Controls.Add(Ui.Text("「対象」のフォルダーは最終作業日を基準に整理します。今回分は起動中は削除されません。",9),0,1);
+            settings.Controls.Add(Ui.Row(autoDelete,Ui.Text("保持日数",9),retention,Ui.Text("日",9),apply),0,2);
+            layout.Controls.Add(settings,0,3);
             var close=Ui.Button("閉じる",delegate { Close(); });
-            close.DialogResult=DialogResult.Cancel;
-            CancelButton=close; AcceptButton=toggleFolder;
+            close.Anchor=AnchorStyles.Right; close.DialogResult=DialogResult.Cancel;
+            CancelButton=close;
+            layout.Controls.Add(close,0,4);
+            Controls.Add(layout);
+
+            autoDelete.CheckedChanged+=delegate { UpdateRetentionControls(); };
+            retention.TextChanged+=delegate { UpdateRetentionControls(); };
+            retention.ValueChanged+=delegate { UpdateRetentionControls(); };
             folders.SelectedIndexChanged+=delegate { UpdateButtons(); };
             folders.DoubleClick+=ToggleSelectedFolder;
             RefreshFolders();
-            layout.Controls.Add(folders,0,1);
-            var notes=new TableLayoutPanel { Dock=DockStyle.Top, AutoSize=true, ColumnCount=2, RowCount=2,
-                Margin=new Padding(0,5,0,4) };
-            notes.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            notes.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            notes.Controls.Add(Ui.Text("自動削除",9,true),0,0);
-            notes.Controls.Add(Ui.Text("「対象」は最終作業日から保持日数が経過すると削除されます。\n"+
-                "「対象外」または保持日数が0日の場合は自動削除されません。",9),1,0);
-            notes.Controls.Add(Ui.Text("履歴一覧",9,true),0,1);
-            notes.Controls.Add(Ui.Text("「今回分」は今回の起動分、「追加済み」は表示中の過去分です。\n"+
-                "一覧から外しても、画像ファイルは残ります。",9),1,1);
-            layout.Controls.Add(notes,0,2);
-            layout.Controls.Add(Ui.Row(keep,toggleFolder,close),0,3);
-            Controls.Add(layout);
+            UpdateRetentionControls();
         }
 
         private void RefreshFolders()
         {
-            string selected=SelectedFolder;
+            var selected=folders.SelectedItems.Cast<ListViewItem>().Select(item=>(string)item.Tag)
+                .ToArray();
             folders.BeginUpdate();
             try
             {
                 folders.Items.Clear();
                 foreach (string folder in history.ListFolders().OrderByDescending(path=>Path.GetFileName(path),StringComparer.Ordinal))
                 {
-                    var item=new ListViewItem(new[] { Path.GetFileName(folder),
-                        history.GetLastWorkDate(folder).ToString("yyyy/MM/dd HH:mm"), ProtectionText(history.IsProtected(folder)),
-                        history.IsCurrentFolder(folder) ? "今回分" : history.IsFolderOpen(folder) ? "追加済み" : "" })
-                        { Tag=folder };
+                    bool protect=history.IsProtected(folder);
+                    var item=new ListViewItem(new[] { Path.GetFileName(folder),history.CountImages(folder)+" 件",
+                        history.GetLastWorkDate(folder).ToString("yyyy/MM/dd HH:mm"),protect ? "対象外" : "対象",
+                        history.IsCurrentFolder(folder) ? "今回分" : history.IsFolderOpen(folder) ? "追加済み" : "未追加" })
+                        { Tag=folder,UseItemStyleForSubItems=false };
+                    if (protect) item.SubItems[3].ForeColor=Ui.Teal;
                     folders.Items.Add(item);
-                    if (string.Equals(selected,folder,StringComparison.OrdinalIgnoreCase)) item.Selected=true;
+                    if (selected.Contains(folder,StringComparer.OrdinalIgnoreCase)) item.Selected=true;
                 }
             }
             finally { folders.EndUpdate(); }
             UpdateButtons();
         }
 
+        private void UpdateRetentionControls()
+        {
+            retention.Enabled=autoDelete.Checked;
+            int days=0;
+            bool valid=!autoDelete.Checked || (int.TryParse(retention.Text,out days) && days>0);
+            apply.Enabled=valid && days!=history.RetentionDays;
+        }
+
         private void ApplyRetention(object sender,EventArgs e)
         {
-            int days=(int)retention.Value;
+            int days=autoDelete.Checked ? (int)retention.Value : 0;
             if (days==history.RetentionDays) return;
             try
             {
                 string[] candidates=history.GetDeletionCandidates(days);
                 if (candidates.Length>0 &&
-                    MessageBox.Show(this,"保持日数を適用すると、"+candidates.Length+"件のフォルダーが削除対象になります。\n"+
-                        "フォルダー内の履歴画像も削除されます。続けますか？",
+                    MessageBox.Show(this,"保持日数を適用すると、"+candidates.Length+"件のフォルダーと中の画像が削除されます。\n\n"+
+                        string.Join("\n",candidates.Take(6).Select(path=>Path.GetFileName(path)))+
+                        (candidates.Length>6 ? "\nほか "+(candidates.Length-6)+" 件" : "")+"\n\n続けますか？",
                         "ScreenInk",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)
                     return;
 
                 if (applyRetention(days,candidates)) RefreshFolders();
+                UpdateRetentionControls();
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
             {
@@ -109,36 +141,38 @@ namespace ScreenInk
             }
         }
 
-        private static string ProtectionText(bool protectedFolder)
-        {
-            return protectedFolder ? "対象外" : "対象";
-        }
-
         private void UpdateButtons()
         {
+            var selection=folders.SelectedItems.Cast<ListViewItem>().ToArray();
+            selectedCount.Text=selection.Length+"件選択";
+            keep.Enabled=selection.Any(item=>item.SubItems[3].Text=="対象");
+            removeProtection.Enabled=selection.Any(item=>item.SubItems[3].Text=="対象外");
             string path=SelectedFolder;
-            keep.Enabled=path!=null;
-            toggleFolder.Enabled=path!=null && !history.IsCurrentFolder(path);
-            toggleFolder.Text=path!=null && history.IsFolderOpen(path) ? "一覧から外す" : "一覧に追加";
-            keep.Text=path!=null && history.IsProtected(path) ? "自動削除の対象に戻す" : "自動削除しない";
+            bool current=path!=null && history.IsCurrentFolder(path);
+            toggleFolder.Enabled=path!=null && !current;
+            toggleFolder.Text=current ? "今回分を表示中"
+                : path!=null && history.IsFolderOpen(path) ? "履歴一覧から外す" : "履歴一覧に追加";
         }
 
-        private void ToggleProtection(object sender,EventArgs e)
+        private void SetSelectionProtection(bool protect)
         {
-            string folder=SelectedFolder;
-            if (folder==null) return;
-            try
+            var errors=new System.Collections.Generic.List<string>();
+            foreach (ListViewItem item in folders.SelectedItems)
             {
-                bool protect=!history.IsProtected(folder);
-                history.SetProtected(folder,protect);
-                folders.SelectedItems[0].SubItems[2].Text=ProtectionText(protect);
-                UpdateButtons();
+                string path=(string)item.Tag;
+                try
+                {
+                    history.SetProtected(path,protect);
+                    item.SubItems[3].Text=protect ? "対象外" : "対象";
+                    item.SubItems[3].ForeColor=protect ? Ui.Teal : Ui.Navy;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                { errors.Add(item.Text+" — "+ex.Message); }
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                MessageBox.Show(this,"自動削除の設定を変更できませんでした。\n"+ex.Message,"ScreenInk",
-                    MessageBoxButtons.OK,MessageBoxIcon.Warning);
-            }
+            UpdateButtons();
+            if (errors.Count>0)
+                MessageBox.Show(this,"設定を変更できないフォルダーがあります。\n"+string.Join("\n",errors),
+                    "ScreenInk",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
 
         private void ToggleSelectedFolder(object sender,EventArgs e)

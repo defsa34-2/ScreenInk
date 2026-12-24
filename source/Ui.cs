@@ -7,7 +7,8 @@ namespace ScreenInk
     internal static class Ui
     {
         internal static readonly Color Navy=Color.FromArgb(22,42,48), Teal=Color.FromArgb(15,100,88),
-            Mint=Color.FromArgb(147,240,202), Paper=Color.FromArgb(247,249,248), Muted=Color.FromArgb(82,101,103);
+            Mint=Color.FromArgb(147,240,202), Paper=Color.FromArgb(247,249,248), Muted=Color.FromArgb(82,101,103),
+            Border=Color.FromArgb(214,225,224);
         internal static readonly Font Body=new Font("Yu Gothic UI",10f);
         private static readonly Bitmap Checkerboard=CreateCheckerboard();
 
