@@ -6,7 +6,7 @@ using System.Linq;
 
 namespace ScreenInk
 {
-    internal enum PenShape { Freehand, Ellipse, Rectangle }
+    internal enum PenShape { Freehand, Ellipse, Rectangle, Line }
 
     internal sealed class Stroke : IDisposable
     {
@@ -18,7 +18,15 @@ namespace ScreenInk
         private bool segment;
         internal Point Last { get; private set; }
         internal Rectangle Bounds { get; private set; }
-        internal bool HasArea { get { return shape==PenShape.Freehand || (first.X!=Last.X && first.Y!=Last.Y); } }
+        internal bool IsDrawable
+        {
+            get
+            {
+                if (shape==PenShape.Freehand) return true;
+                if (shape==PenShape.Line) return first!=Last;
+                return first.X!=Last.X && first.Y!=Last.Y;
+            }
+        }
         internal Stroke(Point p, Settings s, PenShape shape)
             : this(p,Color.FromArgb((s.Opacity*255+50)/100,s.InkColor),s.Width,shape) { }
         internal Stroke(Point p,Color color,int width) : this(p,color,width,PenShape.Freehand) { }
@@ -46,13 +54,14 @@ namespace ScreenInk
         }
         internal void Paint(Graphics g)
         {
-            if (shape!=PenShape.Freehand && HasArea)
+            if (shape!=PenShape.Freehand && IsDrawable)
             {
                 var bounds=Rectangle.FromLTRB(Math.Min(first.X,Last.X),Math.Min(first.Y,Last.Y),
                     Math.Max(first.X,Last.X),Math.Max(first.Y,Last.Y));
-                using (var pen=new Pen(color,width) { LineJoin=LineJoin.Round })
+                using (var pen=new Pen(color,width) { StartCap=LineCap.Round, EndCap=LineCap.Round, LineJoin=LineJoin.Round })
                 {
-                    if (shape==PenShape.Ellipse) g.DrawEllipse(pen,bounds);
+                    if (shape==PenShape.Line) g.DrawLine(pen,first,Last);
+                    else if (shape==PenShape.Ellipse) g.DrawEllipse(pen,bounds);
                     else g.DrawRectangle(pen,bounds);
                 }
                 return;
@@ -70,7 +79,7 @@ namespace ScreenInk
 
     internal sealed class Ink : IDisposable
     {
-        internal static readonly string[] ShapeNames={ "フリーハンド", "楕円", "四角形" };
+        internal static readonly string[] ShapeNames={ "フリーハンド", "楕円", "四角形", "直線" };
         private readonly List<Stroke> strokes = new List<Stroke>();
         internal bool IsEmpty { get { return strokes.Count==0; } }
         internal Stroke Start(Point p, Settings settings, PenShape shape)

@@ -11,6 +11,10 @@ namespace ScreenInk
         private readonly Ink ink=new Ink();
         private Stroke active;
         private bool penEnabled;
+        private Cursor penCursor;
+        private IntPtr penCursorHandle;
+        private Color cursorColor;
+        private int cursorWidth;
         internal Settings PenSettings { get; set; }
         internal PenShape Shape { get; set; }
         internal bool PenEnabled
@@ -21,7 +25,7 @@ namespace ScreenInk
                 if (penEnabled==value) return;
                 CancelStroke();
                 penEnabled=value;
-                UpdateCursor();
+                RefreshPenCursor();
             }
         }
         internal bool HasEdits { get { return !ink.IsEmpty; } }
@@ -65,13 +69,13 @@ namespace ScreenInk
                 if (!bounds.Contains(e.Location) || !ClientRectangle.Contains(e.Location)) FinishStroke();
                 else Invalidate();
             }
-            UpdateCursor();
+            UpdateCursor(e.Location);
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            UpdateCursor();
+            Cursor=Cursors.Default;
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -90,7 +94,7 @@ namespace ScreenInk
 
         private void FinishStroke()
         {
-            if (!active.HasArea) ink.Undo();
+            if (!active.IsDrawable) ink.Undo();
             active=null;
             Capture=false;
             NotifyEditsChanged();
@@ -111,11 +115,40 @@ namespace ScreenInk
             EditsChanged?.Invoke();
         }
 
-        private void UpdateCursor()
+        internal void RefreshPenCursor()
         {
-            Point point=PointToClient(MousePosition);
-            Cursor=penEnabled && ClientRectangle.Contains(point) && ImageBounds().Contains(point)
-                ? Cursors.Cross : Cursors.Default;
+            if (IsHandleCreated) UpdateCursor(PointToClient(MousePosition));
+        }
+
+        private void UpdateCursor(Point point)
+        {
+            if (!penEnabled || !ClientRectangle.Contains(point) || !ImageBounds().Contains(point))
+            {
+                Cursor=Cursors.Default;
+                return;
+            }
+
+            Color color=PenSettings.InkColor;
+            int width=PenSettings.Width;
+            if (penCursor==null || cursorColor!=color || cursorWidth!=width)
+            {
+                ReleasePenCursor();
+                penCursorHandle=Native.PenCursor(color,width);
+                penCursor=new Cursor(penCursorHandle);
+                cursorColor=color;
+                cursorWidth=width;
+            }
+            Cursor=penCursor;
+        }
+
+        private void ReleasePenCursor()
+        {
+            if (penCursorHandle==IntPtr.Zero) return;
+            Cursor=Cursors.Default;
+            penCursor?.Dispose();
+            penCursor=null;
+            Native.DestroyCursor(penCursorHandle);
+            penCursorHandle=IntPtr.Zero;
         }
 
         private Point ToImagePoint(Point location,Rectangle bounds)
@@ -163,6 +196,7 @@ namespace ScreenInk
             if (disposing)
             {
                 active=null;
+                ReleasePenCursor();
                 ink.Dispose();
             }
             base.Dispose(disposing);

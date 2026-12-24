@@ -638,7 +638,7 @@ namespace ScreenInk
                 foreach (var entry in history.Snapshot())
                 {
                     if (!history.TryLoad(entry,out image)) continue;
-                    preview=new PreviewForm(image,entry.Result,settings.Folder,history,entry.Scrolling,entry);
+                    preview=new PreviewForm(image,"",settings.Folder,history,entry.Scrolling,entry);
                     image=null;
                     overlay.HideLayer();
                     ShowPreview(entry.Partial);

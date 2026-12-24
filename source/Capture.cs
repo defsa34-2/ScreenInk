@@ -294,8 +294,9 @@ namespace ScreenInk
             header.Padding=new Padding(14,6,10,4); layout.Controls.Add(header,0,0);
             header.Enabled=bmp!=null;
 
-            penMode=new CheckBox { Text="ペンモード",Appearance=Appearance.Button,AutoSize=true,
-                Name="previewPenMode", Padding=new Padding(5,1,5,1),Anchor=AnchorStyles.Left };
+            penMode=new CheckBox { Appearance=Appearance.Button,AutoSize=true,FlatStyle=FlatStyle.Flat,
+                MinimumSize=new Size(135,32),TextAlign=ContentAlignment.MiddleCenter,UseVisualStyleBackColor=false,
+                Name="previewPenMode", Padding=new Padding(8,1,8,1),Anchor=AnchorStyles.Left };
             penMode.CheckedChanged+=delegate { UpdatePenToolbar(); };
             shapeChoice=PenChoice("図形",124);
             shapeChoice.Items.AddRange(Ink.ShapeNames);
@@ -305,12 +306,16 @@ namespace ScreenInk
             colorChoice.DrawItem+=DrawPenColor;
             colorChoice.SelectedIndexChanged+=delegate
             {
-                if (colorChoice.SelectedIndex>=0) penSettings.ColorIndex=colorChoice.SelectedIndex;
+                if (colorChoice.SelectedIndex<0) return;
+                penSettings.ColorIndex=colorChoice.SelectedIndex;
+                viewport.RefreshPenCursor();
             };
             widthChoice=PenChoice("太さ",72);
             widthChoice.SelectedIndexChanged+=delegate
             {
-                if (widthChoice.SelectedIndex>=0) penSettings.WidthIndex=widthChoice.SelectedIndex;
+                if (widthChoice.SelectedIndex<0) return;
+                penSettings.WidthIndex=widthChoice.SelectedIndex;
+                viewport.RefreshPenCursor();
             };
             undoButton=Ui.Button("元に戻す",delegate { viewport.Undo(); });
             saveEditsButton=Ui.Button("編集を保存",delegate { SaveEdits(); },true);
@@ -330,12 +335,22 @@ namespace ScreenInk
             layout.Controls.Add(body,0,2);
             var bottom=new TableLayoutPanel { Dock=DockStyle.Fill,AutoSize=true,Padding=new Padding(12,4,10,4),ColumnCount=1,RowCount=2 };
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            status=new Label { AutoEllipsis=true, Text=bmp==null ? "撮影するか、過去のフォルダーを追加してください。" : result, Dock=DockStyle.Fill,Height=24,ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft };
+            string initialStatus=bmp==null ? "撮影するか、過去のフォルダーを追加してください。" : result;
+            if (selectedEntry!=null && string.IsNullOrEmpty(initialStatus)) initialStatus=HistoryStatus(selectedEntry);
+            status=new Label { AutoEllipsis=true, Text=initialStatus, Dock=DockStyle.Fill,Height=24,
+                ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft };
             bottom.Controls.Add(status,0,0);
             copyButton=Ui.Button("コピー",delegate { TryCopy(); });
             saveButton=Ui.Button("名前を付けて保存…",delegate { SaveAs(); });
             copyButton.Enabled=saveButton.Enabled=bmp!=null;
-            var buttons=Ui.Row(copyButton,saveButton,Ui.Button("閉じる",delegate { Close(); },true));
+            var buttons=new TableLayoutPanel { Dock=DockStyle.Fill,AutoSize=true,ColumnCount=2,RowCount=1,Margin=Padding.Empty };
+            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var closeButton=Ui.Button("閉じる",delegate { Close(); },true);
+            closeButton.Name="closePreview";
+            closeButton.Anchor=AnchorStyles.Right;
+            buttons.Controls.Add(Ui.Row(copyButton,saveButton),0,0);
+            buttons.Controls.Add(closeButton,1,0);
             bottom.Controls.Add(buttons,0,1); layout.Controls.Add(bottom,0,3); Controls.Add(layout);
             if (scrolling) viewport.FitWidth(); else viewport.Fit();
         }
@@ -376,6 +391,10 @@ namespace ScreenInk
             bool canEdit=currentEntry!=null;
             penToolbar.Enabled=canEdit;
             viewport.PenEnabled=canEdit && penMode.Checked;
+            penMode.Text=penMode.Checked ? "ペンモード ON" : "ペンモード OFF";
+            penMode.BackColor=penMode.Checked ? Ui.Teal : Color.White;
+            penMode.FlatAppearance.CheckedBackColor=Ui.Teal;
+            penMode.ForeColor=penMode.Checked ? Color.White : Ui.Navy;
             undoButton.Enabled=saveEditsButton.Enabled=canEdit && viewport.HasEdits;
         }
 
@@ -634,8 +653,13 @@ namespace ScreenInk
             header.Enabled=copyButton.Enabled=saveButton.Enabled=true;
             dimensions.Text=entry.Size.Width+" × "+entry.Size.Height+" px";
             fitWidthButton.Visible=entry.Scrolling || viewport.FitsWidth;
-            status.Text=entry.CapturedAt.ToString("yyyy/MM/dd HH:mm:ss")+"  /  "+entry.Result;
+            status.Text=HistoryStatus(entry);
             Text=entry.Partial ? "ScreenInk  |  途中までのスクロール撮影" : "ScreenInk  |  プレビュー";
+        }
+
+        private static string HistoryStatus(CaptureHistoryEntry entry)
+        {
+            return entry.CapturedAt.ToString("yyyy/MM/dd HH:mm:ss")+"  /  "+Path.GetFileName(entry.FilePath);
         }
 
         private void StepZoom(bool increase)
@@ -699,6 +723,8 @@ namespace ScreenInk
         protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
         {
             if (keyData==Keys.Escape) { Close(); return true; }
+            if (keyData==(Keys.Control|Keys.Z)) { if (undoButton.Enabled) viewport.Undo(); return true; }
+            if (keyData==(Keys.Control|Keys.S)) { if (saveEditsButton.Enabled) SaveEdits(); return true; }
             return base.ProcessCmdKey(ref msg,keyData);
         }
         protected override void Dispose(bool disposing)
