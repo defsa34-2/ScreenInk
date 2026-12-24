@@ -777,7 +777,9 @@ jobs:
           $form = $formType.GetConstructors($flags)[0].Invoke([object[]]@($null,'',$dir,$history,$false,$null))
           $filename = [IO.Path]::Combine($dir,'images.xlsx')
           try {
+            $form.ClientSize = [Drawing.Size]::new(900,720)
             $form.Show()
+            [Windows.Forms.Application]::DoEvents()
             $list = $formType.GetField('historyList', $flags).GetValue($form)
             $button = $form.Controls.Find('exportHistoryToExcel', $true)[0]
             $checkAll = $form.Controls.Find('checkAllHistoryForExcel', $true)[0]
@@ -795,8 +797,13 @@ jobs:
             $expectedChecked = 0
             foreach ($index in @(0,3)) {
               $list.EnsureVisible($index)
+              [Windows.Forms.Application]::DoEvents()
               $bounds = $list.GetItemRect($index)
-              $point = [IntPtr]((($bounds.Top + 4) -shl 16) -bor 9)
+              $y = $bounds.Top + [int]($bounds.Height/2)
+              if ($y -lt 0 -or $y -ge $list.ClientSize.Height) {
+                throw "Test row $index was outside the list viewport (y=$y, height=$($list.ClientSize.Height))."
+              }
+              $point = [IntPtr](($y -shl 16) -bor 9)
               $click = [Windows.Forms.Message]::Create($list.Handle,0x201,[IntPtr]::Zero,$point)
               $wnd.Invoke($list,[object[]]@($click))
               $expectedChecked++

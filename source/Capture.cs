@@ -414,15 +414,13 @@ namespace ScreenInk
 
         private Control BuildHistoryList()
         {
-            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=5,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(8,0,6,0) };
+            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=4,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(8,0,6,0) };
             panel.Name="historyPanel";
-            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             historyCount.Text="履歴（"+historyEntries.Count+"件）";
-            panel.Controls.Add(historyCount,0,0);
             var manageFolder=Ui.Button("履歴フォルダーを管理…",ManageHistoryFolders);
             manageFolder.Name="manageHistoryFolders";
             var openFolder=Ui.Button("エクスプローラーで開く",OpenHistoryFolder);
@@ -434,8 +432,8 @@ namespace ScreenInk
             checkAllButton.Name="checkAllHistoryForExcel";
             clearChecksButton=Ui.Button("全解除",delegate { SetAllExcelChecks(false); });
             clearChecksButton.Name="clearExcelHistoryChecks";
+            panel.Controls.Add(Ui.Row(historyCount,checkAllButton,clearChecksButton),0,0);
             panel.Controls.Add(folderButtons,0,1);
-            panel.Controls.Add(Ui.Row(checkAllButton,clearChecksButton),0,2);
 
             historyList=new HistoryListView
             {
@@ -473,17 +471,14 @@ namespace ScreenInk
                     SelectHistoryIndex(item.Index);
             };
             Shown+=delegate { RefreshHistoryList(); };
-            panel.Controls.Add(historyList,0,3);
+            panel.Controls.Add(historyList,0,2);
             deleteButton=Ui.Button("選択画像を削除…",DeleteSelectedImage);
             deleteButton.Name="deleteHistoryImage";
             deleteButton.Enabled=currentEntry!=null;
             excelButton=Ui.Button("Excelに出力…",ExportHistoryToExcel);
             excelButton.Name="exportHistoryToExcel";
             UpdateExcelChecks();
-            var historyActions=Ui.Row(excelButton,deleteButton);
-            historyActions.FlowDirection=FlowDirection.TopDown;
-            historyActions.WrapContents=false;
-            panel.Controls.Add(historyActions,0,4);
+            panel.Controls.Add(Ui.Row(excelButton,deleteButton),0,3);
             return panel;
         }
 
