@@ -789,8 +789,12 @@ jobs:
             if (!$commandKey.Invoke($preview, @($message, $saveKey))) { throw 'Ctrl+S was not handled.' }
             $current = $previewType.GetField('currentEntry', $flags)
             $one = $current.GetValue($preview)
-            if (!$mode.Checked -or $hasEdits.GetValue($view) -or $save.Enabled) {
-              throw 'Explicit save must select the saved image and keep pen mode ready.'
+            $list = $previewType.GetField('historyList',$flags).GetValue($preview)
+            $savedIndex = [Array]::IndexOf($snapshot.Invoke($history,$null),$one)
+            if ($savedIndex -lt 1 -or $list.SelectedIndices.Count -ne 1 -or
+                $list.SelectedIndices[0] -ne $savedIndex -or $list.FocusedItem.Index -ne $savedIndex -or
+                !$mode.Checked -or $hasEdits.GetValue($view) -or $save.Enabled) {
+              throw 'Explicit save must select and focus the saved revision in the history list and keep pen mode ready.'
             }
             $shape.SetValue($view, [Enum]::Parse($shapeType, 'Freehand'))
             & $draw 10 55 60 55
@@ -805,12 +809,25 @@ jobs:
               throw 'Preview horizontal straight line did not render as expected.'
             }
             $script:editChoice = [Windows.Forms.DialogResult]::Yes
+            $script:editDialogValid = $false
             $timer = [Windows.Forms.Timer]::new()
             $timer.Interval = 100
             $timer.add_Tick({
               foreach ($form in [Windows.Forms.Application]::OpenForms) {
                 if ($form.GetType().Name -eq 'PendingPreviewEditsDialog') {
-                  $form.DialogResult = $script:editChoice
+                  $saveChoice = $form.Controls.Find('savePendingEdits',$true)[0]
+                  $discardChoice = $form.Controls.Find('discardPendingEdits',$true)[0]
+                  $cancelChoice = $form.Controls.Find('cancelPendingEdits',$true)[0]
+                  $filenameLabel = $form.Controls.Find('pendingEditsFilename',$true)[0]
+                  $script:editDialogValid = $saveChoice.FlatStyle -eq 'Flat' -and
+                    $form.AcceptButton -eq $cancelChoice -and $form.CancelButton -eq $cancelChoice -and
+                    $filenameLabel.Text.EndsWith('.png') -and
+                    $cancelChoice.Parent.BackColor.ToArgb() -eq $preview.Controls.Find('historyPanel',$true)[0].BackColor.ToArgb()
+                  switch ($script:editChoice) {
+                    ([Windows.Forms.DialogResult]::Yes) { $saveChoice.PerformClick() }
+                    ([Windows.Forms.DialogResult]::No) { $discardChoice.PerformClick() }
+                    default { $cancelChoice.PerformClick() }
+                  }
                   break
                 }
               }
@@ -819,6 +836,7 @@ jobs:
               $timer.Start()
               $previewType.GetMethod('SelectHistoryIndex', $flags).Invoke($preview, @(0))
               $two = $snapshot.Invoke($history, $null)[2]
+              if (!$script:editDialogValid) { throw 'The pending edit dialog must show the filename, use the preview theme and default to cancel.' }
               if (![object]::ReferenceEquals($current.GetValue($preview), $entry) -or !$mode.Checked -or
                   $shape.GetValue($view).ToString() -ne 'Line' -or $hasEdits.GetValue($view)) {
                 throw 'Saving while switching must open the requested image with the chosen pen still active.'

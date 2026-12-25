@@ -669,7 +669,7 @@ namespace ScreenInk
                 if (names.Count==6) break;
                 names.Add(Path.GetFileName(entry.FilePath));
             }
-            if (MessageBox.Show(this,"チェックした"+entries.Length+"件"+
+            if (HistoryDialog.Show(this,theme,"チェックした"+entries.Length+"件"+
                 (entries.Length==historyEntries.Count ? "（一覧の全画像）" : "")+"の画像を削除しますか？\n\n"+
                 string.Join("\n",names)+(entries.Length>names.Count ? "\nほか "+(entries.Length-names.Count)+"件" : ""),
                 "ScreenInk",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)
@@ -744,7 +744,7 @@ namespace ScreenInk
             }
 
             status.Text="Excelに出力しました。  "+filename;
-            MessageBox.Show(this,"Excelに出力しました（"+entries.Length+"件）。\n\n"+filename,
+            HistoryDialog.Show(this,theme,"Excelに出力しました（"+entries.Length+"件）。\n\n"+filename,
                 "Excel出力完了",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
 
@@ -814,7 +814,7 @@ namespace ScreenInk
                     string.Join("\n",errors.GetRange(0,Math.Min(6,errors.Count)));
             else if (count==0)
                 message="取り込める画像（PNG、JPG、JPEG）がありませんでした。";
-            MessageBox.Show(this,message,"画像の取り込み結果",MessageBoxButtons.OK,
+            HistoryDialog.Show(this,theme,message,"画像の取り込み結果",MessageBoxButtons.OK,
                 errors.Count>0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
         }
 
@@ -917,7 +917,9 @@ namespace ScreenInk
                 int index=historyEntries.IndexOf(currentEntry);
                 if (index>=0)
                 {
-                    historyList.Items[index].Selected=true;
+                    var row=historyList.Items[index];
+                    row.Selected=true;
+                    row.Focused=true;
                     historyList.EnsureVisible(index);
                 }
                 historyCount.Text="履歴（"+historyEntries.Count+"件）";
@@ -955,7 +957,7 @@ namespace ScreenInk
         private bool ResolveEdits()
         {
             if (!viewport.HasEdits) return true;
-            using (var dialog=new PendingPreviewEditsDialog())
+            using (var dialog=new PendingPreviewEditsDialog(theme,currentEntry?.FilePath))
             {
                 switch (dialog.ShowDialog(this))
                 {
@@ -970,7 +972,7 @@ namespace ScreenInk
         {
             var selected=currentEntry;
             if (selected==null) return;
-            if (MessageBox.Show(this,"表示中の画像を履歴フォルダーから削除しますか？\n\n"+Path.GetFileName(selected.FilePath),
+            if (HistoryDialog.Show(this,theme,"表示中の画像を履歴フォルダーから削除しますか？\n\n"+Path.GetFileName(selected.FilePath),
                 "ScreenInk",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)
                 return;
 
@@ -1113,7 +1115,7 @@ namespace ScreenInk
                 catch (Exception ex) { ShowError(ex.Message); }
             }
         }
-        private void ShowError(string message) { MessageBox.Show(this,message,"ScreenInk",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+        private void ShowError(string message) { HistoryDialog.Show(this,theme,message,"ScreenInk",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             base.OnFormClosing(e);
@@ -1136,26 +1138,4 @@ namespace ScreenInk
             }
         }
     }
-    internal sealed class PendingPreviewEditsDialog : Form
-    {
-        internal PendingPreviewEditsDialog()
-        {
-            Text="ScreenInk";
-            Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi; StartPosition=FormStartPosition.CenterParent;
-            FormBorderStyle=FormBorderStyle.FixedDialog; MinimizeBox=MaximizeBox=ShowInTaskbar=false;
-            ClientSize=new Size(380,100); BackColor=Ui.Paper;
-            var save=Ui.Button("保存",delegate { DialogResult=DialogResult.Yes; },true);
-            var discard=Ui.Button("破棄",delegate { DialogResult=DialogResult.No; });
-            var cancel=Ui.Button("キャンセル",delegate { DialogResult=DialogResult.Cancel; });
-            cancel.DialogResult=DialogResult.Cancel;
-            CancelButton=cancel;
-            var layout=new FlowLayoutPanel { Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,
-                Padding=new Padding(14), WrapContents=false };
-            layout.Controls.Add(Ui.Text("未保存の描画を履歴に保存しますか？"));
-            layout.Controls.Add(Ui.Row(save,discard,cancel));
-            Controls.Add(layout);
-            ActiveControl=cancel;
-        }
-    }
-
 }

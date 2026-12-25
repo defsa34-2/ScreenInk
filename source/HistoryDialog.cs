@@ -1,0 +1,121 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Windows.Forms;
+
+namespace ScreenInk
+{
+    internal class HistoryDialog : Form
+    {
+        private readonly FlowLayoutPanel actions;
+
+        protected HistoryDialog(HistoryUi theme,string caption,string heading,string message,string detail=null)
+        {
+            Text=caption;
+            Font=Ui.Body;
+            AutoScaleMode=AutoScaleMode.Dpi;
+            StartPosition=FormStartPosition.CenterParent;
+            FormBorderStyle=FormBorderStyle.FixedDialog;
+            MinimizeBox=MaximizeBox=ShowInTaskbar=ShowIcon=false;
+            BackColor=theme.Card;
+
+            const int width=520, inset=22, textWidth=width-2*inset-18;
+            var body=new FlowLayoutPanel { Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,
+                WrapContents=false,AutoScroll=true,Padding=new Padding(inset,17,inset,14) };
+            int height=body.Padding.Vertical;
+            var title=AddText(body,heading,textWidth,12,theme.Modern ? theme.Accent : SystemColors.ControlText,true);
+            height+=title.Height+title.Margin.Vertical;
+            if (!string.IsNullOrEmpty(message))
+            {
+                var paragraph=AddText(body,message,textWidth,10,theme.Modern ? Ui.Navy : SystemColors.ControlText);
+                height+=paragraph.Height+paragraph.Margin.Vertical;
+            }
+            if (!string.IsNullOrEmpty(detail))
+            {
+                var file=AddText(body,detail,textWidth,9,theme.Modern ? Ui.Muted : SystemColors.ControlText);
+                file.Name="pendingEditsFilename";
+                height+=file.Height+file.Margin.Vertical;
+            }
+
+            actions=new FlowLayoutPanel { Dock=DockStyle.Bottom,Height=58,FlowDirection=FlowDirection.RightToLeft,
+                WrapContents=false,Padding=new Padding(14,9,14,8),BackColor=theme.Surface };
+            actions.Paint+=(sender,e)=>theme.Separator(e.Graphics,actions.ClientRectangle,true);
+            Controls.Add(body);
+            Controls.Add(actions);
+            ClientSize=new Size(width,Math.Min(height+20,320)+actions.Height);
+        }
+
+        private static Label AddText(FlowLayoutPanel body,string text,int width,int size,Color color,bool bold=false)
+        {
+            var label=Ui.Text(text,size,bold);
+            label.UseMnemonic=false;
+            label.MaximumSize=new Size(width,0);
+            label.ForeColor=color;
+            label.Margin=new Padding(0,0,0,8);
+            body.Controls.Add(label);
+            return label;
+        }
+
+        protected void SetActions(Button defaultButton,Button cancelButton,params Button[] buttons)
+        {
+            actions.Controls.AddRange(buttons);
+            AcceptButton=defaultButton;
+            CancelButton=cancelButton;
+            ActiveControl=defaultButton;
+        }
+
+        internal static DialogResult Show(Form owner,HistoryUi theme,string message,string caption,
+            MessageBoxButtons buttons,MessageBoxIcon icon,MessageBoxDefaultButton defaultButton=MessageBoxDefaultButton.Button1)
+        {
+            if (!theme.Modern || SystemInformation.HighContrast)
+                return MessageBox.Show(owner,message,caption,buttons,icon,defaultButton);
+
+            string heading=caption;
+            if (caption=="ScreenInk")
+            {
+                int nextLine=message.IndexOf('\n');
+                heading=nextLine<0 ? message : message.Substring(0,nextLine);
+                message=nextLine<0 ? "" : message.Substring(nextLine+1).TrimStart('\n');
+            }
+            using (var dialog=new HistoryDialog(theme,caption,heading,message))
+            {
+                if (buttons==MessageBoxButtons.YesNo)
+                {
+                    var yes=theme.Button("はい",null,primary:true);
+                    yes.DialogResult=DialogResult.Yes;
+                    var no=theme.Button("いいえ",null);
+                    no.DialogResult=DialogResult.No;
+                    dialog.SetActions(defaultButton==MessageBoxDefaultButton.Button2 ? no : yes,no,yes,no);
+                }
+                else
+                {
+                    var ok=theme.Button("OK",null,primary:true);
+                    ok.DialogResult=DialogResult.OK;
+                    dialog.SetActions(ok,ok,ok);
+                }
+                return dialog.ShowDialog(owner);
+            }
+        }
+    }
+
+    internal sealed class PendingPreviewEditsDialog : HistoryDialog
+    {
+        internal PendingPreviewEditsDialog(HistoryUi theme,string filename)
+            : base(theme,"未保存の描画","描画を履歴に保存しますか？",
+                "「履歴に保存」で、元の画像を残して編集版を追加します。\n"+
+                "「変更を破棄」で、今回の描画を取り消します。",
+                "編集中の画像  "+Path.GetFileName(filename))
+        {
+            var save=theme.Button("履歴に保存",null,primary:true);
+            save.Name="savePendingEdits";
+            save.DialogResult=DialogResult.Yes;
+            var discard=theme.Button("変更を破棄",null,danger:true);
+            discard.Name="discardPendingEdits";
+            discard.DialogResult=DialogResult.No;
+            var cancel=theme.Button("キャンセル",null);
+            cancel.Name="cancelPendingEdits";
+            cancel.DialogResult=DialogResult.Cancel;
+            SetActions(cancel,cancel,save,discard,cancel);
+        }
+    }
+}

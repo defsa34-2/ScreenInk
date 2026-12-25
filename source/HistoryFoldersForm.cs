@@ -9,6 +9,7 @@ namespace ScreenInk
     internal sealed class HistoryFoldersForm : Form
     {
         private readonly CaptureHistory history;
+        private readonly HistoryUi theme;
         private readonly HistoryTable folders;
         private readonly Button keep,removeProtection,toggleFolder,apply;
         private readonly Label selectedCount,folderCount;
@@ -21,7 +22,7 @@ namespace ScreenInk
 
         internal HistoryFoldersForm(CaptureHistory history,Func<int,string[],bool> applyRetention,HistoryUi appearance)
         {
-            var theme=appearance ?? HistoryUi.Green;
+            theme=appearance ?? HistoryUi.Green;
             this.history=history;
             this.applyRetention=applyRetention;
             Text="ScreenInk  |  履歴フォルダーの管理"; Icon=Ui.AppIcon();
@@ -166,7 +167,7 @@ namespace ScreenInk
             {
                 string[] candidates=history.GetDeletionCandidates(days);
                 if (candidates.Length>0 &&
-                    MessageBox.Show(this,"保持日数を適用すると、"+candidates.Length+"件のフォルダーと中の画像が削除されます。\n\n"+
+                    HistoryDialog.Show(this,theme,"保持日数を適用すると、"+candidates.Length+"件のフォルダーと中の画像が削除されます。\n\n"+
                         string.Join("\n",candidates.Take(6).Select(path=>Path.GetFileName(path)))+
                         (candidates.Length>6 ? "\nほか "+(candidates.Length-6)+" 件" : "")+"\n\n続けますか？",
                         "ScreenInk",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)
@@ -177,7 +178,7 @@ namespace ScreenInk
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
             {
-                MessageBox.Show(this,"保持日数の適用に失敗しました。\n"+ex.Message,"ScreenInk",
+                HistoryDialog.Show(this,theme,"保持日数の適用に失敗しました。\n"+ex.Message,"ScreenInk",
                     MessageBoxButtons.OK,MessageBoxIcon.Warning);
             }
         }
@@ -212,7 +213,7 @@ namespace ScreenInk
             }
             UpdateButtons();
             if (errors.Count>0)
-                MessageBox.Show(this,"設定を変更できないフォルダーがあります。\n"+string.Join("\n",errors),
+                HistoryDialog.Show(this,theme,"設定を変更できないフォルダーがあります。\n"+string.Join("\n",errors),
                     "ScreenInk",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
 
