@@ -639,7 +639,7 @@ jobs:
               throw 'Archived images must be added once and browsing must not change expiration.'
             }
             $panel = $preview.Controls.Find('historyPanel', $true)[0]
-            foreach ($name in @('manageHistoryFolders', 'openHistoryFolder')) {
+            foreach ($name in @('manageHistoryFolders', 'openHistoryFolder', 'importPngFolder')) {
               if ($panel.Controls.Find($name, $true).Length -ne 1) { throw "Missing history panel action: $name" }
             }
             $archived = $entries[3]
@@ -860,6 +860,56 @@ jobs:
             }
           }
           finally { $history.Dispose() }
+      - name: Check PNG import from an external folder
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing
+          $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path 'source/bin/Release/ScreenInk.exe').Path)
+          $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
+          $static = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static
+          $type = $assembly.GetType('ScreenInk.CaptureHistory',$true)
+          $dir = Join-Path $env:RUNNER_TEMP ('screenink-import-' + [Guid]::NewGuid().ToString('N'))
+          $source = [IO.Directory]::CreateDirectory((Join-Path $dir 'Other tool captures')).FullName
+          $nested = [IO.Directory]::CreateDirectory((Join-Path $source 'Nested')).FullName
+          $first = Join-Path $source '01 - capture.PNG'
+          $second = Join-Path $source '02 notes from another tool.png'
+          $image = [Drawing.Bitmap]::new(84,32)
+          $history = $type.GetConstructors($flags)[0].Invoke([object[]]@($dir,0,[Action[string]]{param($message)}))
+          try {
+            $image.Save($first,[Drawing.Imaging.ImageFormat]::Png)
+            $image.SetPixel(0,0,[Drawing.Color]::Blue)
+            $image.Save($second,[Drawing.Imaging.ImageFormat]::Png)
+            $image.Save((Join-Path $nested 'not included.png'),[Drawing.Imaging.ImageFormat]::Png)
+            Set-Content -LiteralPath (Join-Path $source 'broken.png') -Value 'invalid image'
+            $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($second))
+            $errors = [System.Collections.Generic.List[string]]::new()
+            $count = $type.GetMethod('ImportPngFolder',$flags).Invoke($history,@($source,$errors))
+            $entries = $type.GetMethod('Snapshot',$flags).Invoke($history,$null)
+            if ($count -ne 2 -or $errors.Count -ne 1 -or $entries.Count -ne 2) {
+              throw 'Import must take both valid top-level PNGs and report the broken file.'
+            }
+            $entryType = $entries[0].GetType()
+            $file = $entryType.GetProperty('FilePath',$flags)
+            $result = $entryType.GetProperty('Result',$flags)
+            $size = $entryType.GetProperty('Size',$flags).GetValue($entries[0])
+            if ($size -ne $image.Size) { throw 'Imported dimensions must be available immediately.' }
+            if (!$result.GetValue($entries[0]).EndsWith('02 notes from another tool.png') -or
+                $file.GetValue($entries[0]) -eq $second) {
+              throw 'Imported files must be registered in filename order as standalone history copies.'
+            }
+            $edited = $type.GetMethod('AddEditedImage',$flags).Invoke($history,@($entries[0],$image))
+            if ($entryType.GetProperty('EditNumber',$flags).GetValue($edited) -ne 1) {
+              throw 'Imported PNGs must support revision numbering.'
+            }
+            $export = Join-Path $dir 'imports.xlsx'
+            $all = $type.GetMethod('Snapshot',$flags).Invoke($history,$null)
+            $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static).Invoke($null,[object[]]@($export,$all))
+            if (!(Test-Path -LiteralPath $export) -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($second)) -ne $before) {
+              throw 'Import, editing and export must leave the source file intact.'
+            }
+          }
+          finally { $history.Dispose(); $image.Dispose() }
       - name: Check Excel export selection, order and image spacing
         shell: powershell
         run: |

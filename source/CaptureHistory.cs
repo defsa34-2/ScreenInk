@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -102,6 +103,37 @@ namespace ScreenInk
                 timestamp=timestamp.AddMilliseconds(1);
             }
             return RecordImage(path,image,result,scrolling,partial);
+        }
+
+        internal int ImportPngFolder(string folder,List<string> errors)
+        {
+            // Snapshot the source paths before writing any PNGs to the current history session.
+            var paths=Directory.EnumerateFiles(folder,"*.png")
+                .Where(IsPng)
+                .OrderBy(path=>Path.GetFileName(path),StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            int count=0;
+            foreach (string path in paths)
+            {
+                string name=Path.GetFileName(path);
+                try
+                {
+                    if ((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)
+                        throw new IOException("リンク先の画像は取り込めません。");
+                    using (var stream=File.OpenRead(path))
+                    using (var image=new Bitmap(stream))
+                    {
+                        if (image.RawFormat.Guid!=ImageFormat.Png.Guid)
+                            throw new IOException("PNG形式の画像ではありません。");
+                        Add(image,"取り込み元: "+name,false,false);
+                    }
+                    count++;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
+                    ex is System.Runtime.InteropServices.ExternalException || ex is OutOfMemoryException)
+                { errors.Add(name+" — "+ex.Message); }
+            }
+            return count;
         }
 
         internal CaptureHistoryEntry AddEditedImage(CaptureHistoryEntry source,Bitmap image)

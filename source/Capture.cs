@@ -509,8 +509,9 @@ namespace ScreenInk
 
         private Control BuildHistoryList()
         {
-            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=3,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(10,5,8,0),BackColor=theme.Surface };
+            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=4,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(10,5,8,0),BackColor=theme.Surface };
             panel.Name="historyPanel";
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
@@ -521,8 +522,12 @@ namespace ScreenInk
             var openFolder=theme.Button("保存場所を開く",OpenHistoryFolder);
             openFolder.Name="openHistoryFolder";
             var folderTools=theme.Tools(manageFolder,openFolder);
-            folderTools.Padding=new Padding(0,0,0,6);
             panel.Controls.Add(folderTools,0,1);
+            var importFolder=theme.Button("PNGフォルダーを取り込む…",ImportPngFolder);
+            importFolder.Name="importPngFolder";
+            var importTools=theme.Tools(importFolder);
+            importTools.Padding=new Padding(0,0,0,6);
+            panel.Controls.Add(importTools,0,2);
 
             historyList=new HistoryListView(theme)
             {
@@ -565,7 +570,7 @@ namespace ScreenInk
                     SelectHistoryIndex(item.Index);
             };
             Shown+=delegate { RefreshHistoryList(); };
-            panel.Controls.Add(historyList,0,2);
+            panel.Controls.Add(historyList,0,3);
             return panel;
         }
 
@@ -738,6 +743,39 @@ namespace ScreenInk
             status.Text="Excelに出力しました。  "+filename;
             MessageBox.Show(this,"Excelに出力しました（"+entries.Length+"件）。\n\n"+filename,
                 "Excel出力完了",MessageBoxButtons.OK,MessageBoxIcon.Information);
+        }
+
+        private void ImportPngFolder(object sender,EventArgs e)
+        {
+            string source;
+            using (var dialog=new FolderBrowserDialog { Description="履歴に取り込むPNGが入っているフォルダーを選んでください。",
+                ShowNewFolderButton=false })
+            {
+                if (dialog.ShowDialog(this)!=DialogResult.OK) return;
+                source=dialog.SelectedPath;
+            }
+
+            var errors=new List<string>();
+            int count;
+            try
+            {
+                UseWaitCursor=true;
+                try
+                {
+                    count=history.ImportPngFolder(source,errors);
+                    ReloadHistoryEntries();
+                }
+                finally { UseWaitCursor=false; }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                ShowError("PNGフォルダーを取り込めませんでした。\n"+ex.Message);
+                return;
+            }
+
+            status.Text=count>0 ? count+"件のPNGを履歴に取り込みました。" : "取り込めるPNGがありませんでした。";
+            if (errors.Count>0) ShowBatchErrors("取り込めないPNGがあります。",errors);
+            else if (count==0) MessageBox.Show(this,status.Text,"ScreenInk",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
 
         private void ManageHistoryFolders(object sender,EventArgs e)

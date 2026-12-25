@@ -8,7 +8,7 @@ namespace ScreenInk
     internal sealed class HistoryUi
     {
         internal static readonly HistoryUi Green=new HistoryUi(true,0xE2F2EC,0xD8EEE5,0xC3E5D8,0xDBECE5,0x0F6458,0xABCFC0,0xB4DFCE);
-        internal static readonly HistoryUi Gray=new HistoryUi(true,0xE8EBF0,0xDFE4EB,0xCCD5E1,0xE1E6ED,0x414D60,0xB6C0CE,0xC0CCDB);
+        internal static readonly HistoryUi Gray=new HistoryUi(true,0xD6DCE4,0xD8DEE6,0xB9C5D4,0xD5DCE5,0x344155,0x9DAABB,0xB3C1D2);
         internal static readonly HistoryUi Blue=new HistoryUi(true,0xDFEDFC,0xD4E7FB,0xBCD9F8,0xDAE8F7,0x1E548D,0xA8C8EA,0xAFD1F3);
         private static readonly HistoryUi Standard=new HistoryUi(false,0,0,0,0,0,0,0);
         internal static readonly Color Danger=Color.FromArgb(163,49,49);
