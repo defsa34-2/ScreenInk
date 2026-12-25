@@ -129,7 +129,7 @@ namespace ScreenInk
 
         private static void CopyOptimizedPng(string path,Stream original,Stream output)
         {
-            string executable=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"oxipng.exe");
+            string executable=Path.Combine(Path.GetDirectoryName(typeof(ExcelImageExport).Assembly.Location),"oxipng.exe");
             if (!File.Exists(executable))
                 throw new IOException("oxipng.exe が見つかりません。配布ZIPを展開して使用してください。");
             string optimized=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".png");
