@@ -5,6 +5,8 @@ namespace ScreenInk
 {
     internal sealed class HistoryListView : HistoryTable
     {
+        internal HistoryListView(HistoryUi theme) : base(theme,false) { }
+
         internal event Action<int> ExportCheckToggled;
 
         protected override void WndProc(ref Message message)

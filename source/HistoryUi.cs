@@ -5,21 +5,55 @@ using System.Windows.Forms;
 
 namespace ScreenInk
 {
-    internal static class HistoryUi
+    internal sealed class HistoryUi
     {
-        internal static readonly Color Surface=Color.FromArgb(252,254,254), Soft=Color.FromArgb(240,246,244),
-            Selected=Color.FromArgb(228,242,239), Line=Color.FromArgb(232,238,237),
-            Danger=Color.FromArgb(163,49,49);
+        internal static readonly HistoryUi Green=new HistoryUi(true,0xFCFEFE,0xF0F6F4,0xE4F2EF,0xE8EEED,0x0F6458,0xD6E1E0,0xDAEDE7);
+        internal static readonly HistoryUi Gray=new HistoryUi(true,0xFCFCFD,0xF0F2F4,0xE3E8ED,0xE5E8EB,0x495664,0xD2D8DE,0xE0E5EA);
+        internal static readonly HistoryUi Blue=new HistoryUi(true,0xFCFDFF,0xEDF4FC,0xDCECFB,0xE4EDF7,0x235F9C,0xCADBEE,0xD8E8F8);
+        private static readonly HistoryUi Standard=new HistoryUi(false,0,0,0,0,0,0,0);
+        internal static readonly Color Danger=Color.FromArgb(163,49,49);
+
+        internal readonly bool Modern;
+        internal readonly Color Surface,Soft,Selected,Line,Accent,Border,Badge;
+        internal Color Card { get { return Modern ? Color.White : SystemColors.Control; } }
+
+        private HistoryUi(bool modern,int surface,int soft,int selected,int line,int accent,int border,int badge)
+        {
+            Modern=modern;
+            Surface=modern ? Rgb(surface) : SystemColors.Control;
+            Soft=modern ? Rgb(soft) : SystemColors.Control;
+            Selected=modern ? Rgb(selected) : SystemColors.ControlLight;
+            Line=modern ? Rgb(line) : SystemColors.ControlDark;
+            Accent=modern ? Rgb(accent) : SystemColors.Highlight;
+            Border=modern ? Rgb(border) : SystemColors.ControlDark;
+            Badge=modern ? Rgb(badge) : SystemColors.Control;
+        }
+
+        private static Color Rgb(int rgb) { return Color.FromArgb(unchecked((int)0xFF000000)|rgb); }
+
+        internal static HistoryUi For(Settings settings)
+        {
+            if (SystemInformation.HighContrast || settings.HistoryAppearance==HistoryAppearance.Standard) return Standard;
+            switch (settings.HistoryColor)
+            {
+                case HistoryColor.Gray: return Gray;
+                case HistoryColor.Blue: return Blue;
+                default: return Green;
+            }
+        }
+
         internal static readonly Font Heading=new Font("Yu Gothic UI",16f,FontStyle.Bold);
         internal static readonly Font Small=new Font("Yu Gothic UI",9f);
         internal const TextFormatFlags TextFlags=TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine;
 
-        internal static Button Button(string text,EventHandler click,bool primary=false,bool danger=false)
+        internal Button Button(string text,EventHandler click,bool primary=false,bool danger=false)
         {
-            var button=new HistoryButton(primary,danger) { Text=text,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
-                FlatStyle=FlatStyle.Flat,MinimumSize=new Size(35,33),Padding=new Padding(7,2,7,2),
+            var button=new HistoryButton(this,primary,danger) { Text=text,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                FlatStyle=Modern ? FlatStyle.Flat : FlatStyle.Standard,UseVisualStyleBackColor=!Modern,
+                MinimumSize=new Size(35,33),Padding=new Padding(7,2,7,2),
                 Margin=new Padding(0,2,6,2),Anchor=AnchorStyles.Left,Cursor=Cursors.Hand };
-            button.FlatAppearance.BorderSize=0;
+            if (Modern) button.FlatAppearance.BorderSize=0;
+            if (!Modern && danger && !SystemInformation.HighContrast) button.ForeColor=Danger;
             button.Click+=click;
             return button;
         }
@@ -45,13 +79,13 @@ namespace ScreenInk
             }
         }
 
-        internal static void Separator(Graphics graphics,Rectangle bounds,bool top)
+        internal void Separator(Graphics graphics,Rectangle bounds,bool top)
         {
             int y=top ? bounds.Top : bounds.Bottom-1;
-            using (var pen=new Pen(Ui.Border)) graphics.DrawLine(pen,bounds.Left,y,bounds.Right,y);
+            using (var pen=new Pen(Border)) graphics.DrawLine(pen,bounds.Left,y,bounds.Right,y);
         }
 
-        internal static FlowLayoutPanel Tools(params Control[] controls)
+        internal FlowLayoutPanel Tools(params Control[] controls)
         {
             var area=Ui.Row(controls);
             area.BackColor=Surface;
@@ -59,7 +93,7 @@ namespace ScreenInk
             return area;
         }
 
-        internal static FlowLayoutPanel Group(params Control[] controls)
+        internal FlowLayoutPanel Group(params Control[] controls)
         {
             var row=new FlowLayoutPanel { AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,
                 Margin=new Padding(0,0,8,0),Anchor=AnchorStyles.Left,Padding=new Padding(1,0,1,0),BackColor=Selected };
@@ -73,14 +107,22 @@ namespace ScreenInk
 
         private sealed class HistoryButton : Button
         {
+            private readonly HistoryUi theme;
             private readonly bool primary,danger;
-            private bool hovered,pressed;
-            internal bool Active { get; set; }
+            private bool hovered,pressed,active;
 
-            internal HistoryButton(bool primary,bool danger)
+            internal HistoryButton(HistoryUi theme,bool primary,bool danger)
             {
+                this.theme=theme;
                 this.primary=primary; this.danger=danger;
-                SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer,true);
+                if (theme.Modern) SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer,true);
+            }
+
+            internal void SetActive(bool value)
+            {
+                active=value;
+                if (!theme.Modern) Text=value ? "✓ 閲覧" : "閲覧";
+                Invalidate();
             }
             protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hovered=true; Invalidate(); }
             protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovered=pressed=false; Invalidate(); }
@@ -90,12 +132,12 @@ namespace ScreenInk
             protected override void OnPaint(PaintEventArgs e)
             {
                 var face=Rectangle.Inflate(ClientRectangle,-1,-1);
-                if (SystemInformation.HighContrast) { base.OnPaint(e); return; }
+                if (!theme.Modern || SystemInformation.HighContrast) { base.OnPaint(e); return; }
                 e.Graphics.Clear(Parent?.BackColor ?? Ui.Paper);
-                Color background=!Enabled ? Soft : primary ? Ui.Teal : Active || pressed ? Selected : hovered ? Soft : Color.White;
-                if (Enabled && primary && (hovered || pressed)) background=Color.FromArgb(12,83,74);
-                Color foreground=!Enabled ? Ui.Muted : primary ? Color.White : danger ? Danger : Active ? Ui.Teal : Ui.Navy;
-                Color border=Enabled && (primary || Active) ? Ui.Teal : Enabled && danger ? Color.FromArgb(235,209,209) : Ui.Border;
+                Color background=!Enabled ? theme.Soft : primary ? theme.Accent : active || pressed ? theme.Selected : hovered ? theme.Soft : Color.White;
+                if (Enabled && primary && (hovered || pressed)) background=ControlPaint.Dark(theme.Accent,0.15f);
+                Color foreground=!Enabled ? Ui.Muted : primary ? Color.White : danger ? Danger : active ? theme.Accent : Ui.Navy;
+                Color border=Enabled && (primary || active) ? theme.Accent : Enabled && danger ? Color.FromArgb(235,209,209) : theme.Border;
                 FillRound(e.Graphics,face,Math.Max(4,DeviceDpi*7/96),background,border);
                 TextRenderer.DrawText(e.Graphics,Text,Font,Rectangle.Inflate(face,-4,0),foreground,TextFlags|TextFormatFlags.HorizontalCenter);
                 if (Focused && ShowFocusCues)
@@ -105,23 +147,24 @@ namespace ScreenInk
 
         internal static void SelectMode(Button button,bool active)
         {
-            ((HistoryButton)button).Active=active;
-            button.Invalidate();
+            ((HistoryButton)button).SetActive(active);
         }
     }
 
     internal sealed class HistoryToggle : CheckBox
     {
+        private readonly HistoryUi theme;
         private readonly bool isSwitch;
-        internal HistoryToggle(bool isSwitch)
+        internal HistoryToggle(HistoryUi theme,bool isSwitch)
         {
+            this.theme=theme;
             this.isSwitch=isSwitch;
-            SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer,true);
+            if (theme.Modern) SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer,true);
         }
 
         public override Size GetPreferredSize(Size proposedSize)
         {
-            if (!isSwitch || SystemInformation.HighContrast) return base.GetPreferredSize(proposedSize);
+            if (!isSwitch || theme==null || !theme.Modern || SystemInformation.HighContrast) return base.GetPreferredSize(proposedSize);
             Size label=TextRenderer.MeasureText(Text,Font);
             return new Size(Math.Max(MinimumSize.Width,label.Width+SwitchLabelOffset+4),
                 Math.Max(MinimumSize.Height,Math.Max(label.Height,DeviceDpi*20/96)+4));
@@ -137,21 +180,21 @@ namespace ScreenInk
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            if (SystemInformation.HighContrast) { base.OnPaint(e); return; }
+            if (!theme.Modern || SystemInformation.HighContrast) { base.OnPaint(e); return; }
             e.Graphics.Clear(Parent?.BackColor ?? Ui.Paper);
-            Color background=Checked ? HistoryUi.Selected : Color.White;
-            Color foreground=!Enabled ? Ui.Muted : Checked ? Ui.Teal : Ui.Navy;
+            Color background=Checked ? theme.Selected : Color.White;
+            Color foreground=!Enabled ? Ui.Muted : Checked ? theme.Accent : Ui.Navy;
             var face=Rectangle.Inflate(ClientRectangle,-1,-1);
             if (isSwitch)
             {
                 int h=DeviceDpi*20/96, w=DeviceDpi*36/96;
                 var track=new Rectangle(face.Left,face.Top+(face.Height-h)/2,w,h);
-                HistoryUi.FillRound(e.Graphics,track,h/2,Checked ? Ui.Teal : Color.FromArgb(156,178,173));
+                HistoryUi.FillRound(e.Graphics,track,h/2,Checked ? theme.Accent : Ui.Muted);
                 int dot=h-6;
                 HistoryUi.FillRound(e.Graphics,new Rectangle(Checked ? track.Right-dot-3 : track.Left+3,track.Top+3,dot,dot),dot/2,Color.White);
                 face=Rectangle.FromLTRB(face.Left+SwitchLabelOffset,face.Top,face.Right,face.Bottom);
             }
-            else HistoryUi.FillRound(e.Graphics,face,Math.Max(4,DeviceDpi*7/96),background,Checked ? Ui.Teal : Ui.Border);
+            else HistoryUi.FillRound(e.Graphics,face,Math.Max(4,DeviceDpi*7/96),background,Checked ? theme.Accent : theme.Border);
             TextRenderer.DrawText(e.Graphics,Text,Font,face,foreground,HistoryUi.TextFlags|
                 (isSwitch ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter));
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(face,-3,-3));
@@ -160,46 +203,58 @@ namespace ScreenInk
 
     internal sealed class HistoryCard : TableLayoutPanel
     {
-        internal HistoryCard()
+        private readonly HistoryUi theme;
+        internal HistoryCard(HistoryUi theme)
         {
-            BackColor=Ui.Paper;
+            this.theme=theme;
+            BackColor=theme.Modern ? Ui.Paper : theme.Surface;
             SetStyle(ControlStyles.OptimizedDoubleBuffer,true);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             base.OnPaintBackground(e);
-            HistoryUi.FillRound(e.Graphics,Rectangle.Inflate(ClientRectangle,-1,-1),10,Color.White,Ui.Border);
+            if (theme.Modern)
+                HistoryUi.FillRound(e.Graphics,Rectangle.Inflate(ClientRectangle,-1,-1),10,theme.Card,theme.Border);
+            else ControlPaint.DrawBorder(e.Graphics,ClientRectangle,theme.Border,ButtonBorderStyle.Solid);
         }
     }
 
     internal class HistoryTable : ListView
     {
         private readonly ImageList rowSpacing=new ImageList();
+        private readonly HistoryUi theme;
         private readonly bool folderTable;
         private int[] minimumColumnWidths=Array.Empty<int>();
         private int fillColumn=-1;
 
-        protected HistoryTable() : this(false) { }
-
-        internal HistoryTable(bool folderTable)
+        internal HistoryTable(HistoryUi theme,bool folderTable)
         {
+            this.theme=theme;
             this.folderTable=folderTable;
-            BorderStyle=BorderStyle.None;
-            BackColor=Color.White;
-            ForeColor=Ui.Navy;
+            BorderStyle=theme.Modern ? BorderStyle.None : BorderStyle.FixedSingle;
+            BackColor=SystemColors.Window;
+            ForeColor=theme.Modern ? Ui.Navy : SystemColors.WindowText;
             Font=Ui.Body;
             DoubleBuffered=true;
-            OwnerDraw=!SystemInformation.HighContrast;
-            rowSpacing.ImageSize=new Size(1,Math.Max(20,DeviceDpi*(folderTable ? 32 : 30)/96));
-            SmallImageList=rowSpacing;
+            OwnerDraw=theme.Modern;
+            if (theme.Modern)
+            {
+                rowSpacing.ImageSize=new Size(1,Math.Max(20,DeviceDpi*(folderTable ? 32 : 30)/96));
+                SmallImageList=rowSpacing;
+            }
+        }
+
+        private int ReservedWidth
+        {
+            get { return SystemInformation.VerticalScrollBarWidth+(theme.Modern ? 0 : SystemInformation.BorderSize.Width*2); }
         }
 
         internal int MinimumTableWidth
         {
             get
             {
-                int width=SystemInformation.VerticalScrollBarWidth;
+                int width=ReservedWidth;
                 foreach (int column in minimumColumnWidths) width+=column;
                 return width;
             }
@@ -238,7 +293,7 @@ namespace ScreenInk
         private void ResizeFillColumn()
         {
             if (fillColumn<0) return;
-            int available=Width-SystemInformation.VerticalScrollBarWidth;
+            int available=Width-ReservedWidth;
             for (int i=0;i<Columns.Count;i++)
                 if (i!=fillColumn) available-=Columns[i].Width;
             int width=Math.Max(minimumColumnWidths[fillColumn],available);
@@ -247,7 +302,7 @@ namespace ScreenInk
 
         protected override void OnDrawColumnHeader(DrawListViewColumnHeaderEventArgs e)
         {
-            PaintCell(e.Graphics,e.Bounds,e.Header.Text,HistoryUi.Soft,Ui.Muted,8);
+            PaintCell(e.Graphics,e.Bounds,e.Header.Text,theme.Soft,Ui.Muted,8);
         }
 
         protected override void OnDrawItem(DrawListViewItemEventArgs e)
@@ -255,7 +310,7 @@ namespace ScreenInk
             // With HideSelection off, native custom-draw flags can mark unselected rows as selected.
             // Paint the whole row here because hover redraws may omit the subitem notifications.
             bool selected=SelectedIndices.Contains(e.ItemIndex);
-            Color background=selected ? HistoryUi.Selected : Color.White;
+            Color background=selected ? theme.Selected : Color.White;
             int left=e.Bounds.Left;
             for (int index=0;index<Columns.Count;index++)
             {
@@ -266,7 +321,7 @@ namespace ScreenInk
                 left+=width;
             }
             if (selected)
-                using (var accent=new SolidBrush(Ui.Teal))
+                using (var accent=new SolidBrush(theme.Accent))
                     e.Graphics.FillRectangle(accent,e.Bounds.Left,e.Bounds.Top,3,e.Bounds.Height-1);
 
             if (Focused && ShowFocusCues && FocusedItem?.Index==e.ItemIndex)
@@ -291,15 +346,15 @@ namespace ScreenInk
             if (width<=0 || height<=0) return;
             bool highlight=value=="対象外" || value=="今回分" || value=="追加済み" || (!folderTable && value!="元");
             var chip=new Rectangle(bounds.Left+5,bounds.Top+(bounds.Height-height)/2,width,height);
-            HistoryUi.FillRound(graphics,chip,5,highlight ? Color.FromArgb(218,237,231) : HistoryUi.Soft);
-            TextRenderer.DrawText(graphics,value,Font,chip,highlight ? Ui.Teal : Ui.Muted,
+            HistoryUi.FillRound(graphics,chip,5,highlight ? theme.Badge : theme.Soft);
+            TextRenderer.DrawText(graphics,value,Font,chip,highlight ? theme.Accent : Ui.Muted,
                 HistoryUi.TextFlags|TextFormatFlags.HorizontalCenter);
         }
 
         private void PaintCell(Graphics graphics,Rectangle bounds,string text,Color background,Color foreground,int padding)
         {
             using (var brush=new SolidBrush(background)) graphics.FillRectangle(brush,bounds);
-            using (var pen=new Pen(HistoryUi.Line)) graphics.DrawLine(pen,bounds.Left,bounds.Bottom-1,bounds.Right,bounds.Bottom-1);
+            using (var pen=new Pen(theme.Line)) graphics.DrawLine(pen,bounds.Left,bounds.Bottom-1,bounds.Right,bounds.Bottom-1);
             TextRenderer.DrawText(graphics,text,Font,Rectangle.Inflate(bounds,-padding,0),foreground,HistoryUi.TextFlags);
         }
 

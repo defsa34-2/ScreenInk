@@ -14,6 +14,8 @@ namespace ScreenInk
     public enum Command { Draw, Color, Width, Capture, Settings, Undo, Clear, ScrollCapture, Region, Window, Desktop, FollowWindow, Laser, ToggleInk }
     public enum CaptureMode { Region, Window, Desktop }
     public enum OutputMode { Clipboard, File, Both }
+    public enum HistoryAppearance { Modern, Standard }
+    public enum HistoryColor { Green, Gray, Blue }
     internal enum ToolMode { Normal, Draw, Region, Window, ScrollTarget, Laser }
 
     public sealed class Binding
@@ -60,6 +62,8 @@ namespace ScreenInk
         public CaptureMode CaptureMode;
         public int ScrollTolerance = 15;
         public int CaptureHistoryRetentionDays;
+        public HistoryAppearance HistoryAppearance;
+        public HistoryColor HistoryColor;
         internal const int MinLaserTrailMilliseconds=100, MaxLaserTrailMilliseconds=10000;
         public int LaserTrailMilliseconds=900;
         public Binding[] Shortcuts;

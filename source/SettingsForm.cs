@@ -217,7 +217,26 @@ namespace ScreenInk
         }
         private Control GeneralPage(string file)
         {
-            var p=Page("全般"); Add(p,Label("診断ログ"));
+            var p=Page("全般");
+            Add(p,Label("外観（プレビュー・履歴フォルダー管理）"));
+            var appearance=Combo();
+            appearance.Name="historyAppearance";
+            appearance.Items.AddRange(new object[] { "通常","モダン" });
+            appearance.SelectedIndex=draft.HistoryAppearance==HistoryAppearance.Standard ? 0 : 1;
+            var palette=Combo();
+            palette.Name="historyColor";
+            palette.Items.AddRange(new object[] { "グリーン","グレー","ブルー" });
+            palette.SelectedIndex=(int)draft.HistoryColor;
+            palette.Enabled=appearance.SelectedIndex==1;
+            appearance.SelectedIndexChanged+=delegate
+            {
+                draft.HistoryAppearance=appearance.SelectedIndex==0 ? HistoryAppearance.Standard : HistoryAppearance.Modern;
+                palette.Enabled=appearance.SelectedIndex==1;
+            };
+            palette.SelectedIndexChanged+=delegate { draft.HistoryColor=(HistoryColor)palette.SelectedIndex; };
+            Add(p,Ui.Row(appearance,Ui.Text("モダンの配色",9),palette));
+            Add(p,Ui.Text("設定を保存すると、次にプレビューを開いたときに反映します。",9));
+            Add(p,Label("診断ログ"));
             var log=new CheckBox { Text="調査用ログを出力する",Checked=draft.Logging,AutoSize=true };
             log.CheckedChanged+=delegate { draft.Logging=log.Checked; }; Add(p,log);
             Add(p,Ui.Text("操作の種類、出力結果、エラーを記録します。",9));

@@ -408,7 +408,7 @@ jobs:
                 ![object]::ReferenceEquals($entries[0], $third)) { throw 'Current history must retain every capture, newest first.' }
 
             $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
-            $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), 'current', $dir, $history, $false, $third))
+            $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), 'current', $dir, $history, $false, $third,$null))
             $historyButton = $preview.Controls.Find('openHistoryFolder', $true)
             if ($historyButton.Length -ne 1 -or ![object]::ReferenceEquals($formType.GetField('history', $flags).GetValue($preview), $history)) {
               throw 'The preview must offer a button for the capture history root.'
@@ -546,14 +546,14 @@ jobs:
               }
             }
             $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
-            $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@($null, '', $dir, $history, $false, $null))
+            $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@($null, '', $dir, $history, $false, $null,$null))
             $persist = [Action[int]]{ param($days) }
             $formType.GetProperty('PersistHistoryRetentionDays', $flags).SetValue($preview, $persist)
             $foldersType = $assembly.GetType('ScreenInk.HistoryFoldersForm', $true)
             $foldersCtor = $foldersType.GetConstructors($flags)[0]
             $applyRetention = $formType.GetMethod('ApplyHistoryRetentionDays', $flags).CreateDelegate(
               $foldersCtor.GetParameters()[1].ParameterType, $preview)
-            $foldersWindow = $foldersCtor.Invoke(@($history, $applyRetention))
+            $foldersWindow = $foldersCtor.Invoke(@($history, $applyRetention,$null))
             try {
               $folderRows = $foldersType.GetField('folders', $flags).GetValue($foldersWindow).Items
               $expected = @($today + '_002'; $today + '_001'; 5..1 | ForEach-Object { '{0}_{1:000}' -f $oldPrefix, $_ })
@@ -686,7 +686,7 @@ jobs:
             $number = $entryType.GetProperty('EditNumber', $flags)
             $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($original))
             $previewType = $assembly.GetType('ScreenInk.PreviewForm', $true)
-            $preview = $previewType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), '', $dir, $history, $false, $entry))
+            $preview = $previewType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), '', $dir, $history, $false, $entry,$null))
             $preview.Show()
             $settings = $assembly.GetType('ScreenInk.Settings', $true).GetMethod('Defaults').Invoke($null, $null)
             $settings.Colors = [string[]]@('#FF0000', '#4060FF')
@@ -860,7 +860,51 @@ jobs:
           $open.Invoke($history,@([IO.Path]::Combine($root,'20261223_001')))
           $open.Invoke($history,@([IO.Path]::Combine($root,'20261224_001')))
           $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
-          $form = $formType.GetConstructors($flags)[0].Invoke([object[]]@($null,'',$dir,$history,$false,$null))
+          $form = $formType.GetConstructors($flags)[0].Invoke([object[]]@($null,'',$dir,$history,$false,$null,$null))
+          $settingsType = $assembly.GetType('ScreenInk.Settings',$true)
+          $settings = $settingsType.GetMethod('Defaults').Invoke($null,$null)
+          $themeType = $assembly.GetType('ScreenInk.HistoryUi',$true)
+          $themeFor = $themeType.GetMethod('For',$static)
+          $folderType = $assembly.GetType('ScreenInk.HistoryFoldersForm',$true)
+          $serializer = [Xml.Serialization.XmlSerializer]::new($settingsType)
+          $accents = @()
+          foreach ($color in @('Green','Gray','Blue')) {
+            $settings.HistoryColor = $color
+            $stream = [IO.MemoryStream]::new()
+            try {
+              $serializer.Serialize($stream,$settings)
+              $stream.Position = 0
+              $loaded = $serializer.Deserialize($stream)
+              if ($loaded.HistoryColor -ne $color) { throw 'The modern color setting must survive a reload.' }
+              $theme = $themeFor.Invoke($null,@($loaded))
+              $accents += $themeType.GetField('Accent',$flags).GetValue($theme).ToArgb()
+            }
+            finally { $stream.Dispose() }
+          }
+          if (($accents | Select-Object -Unique).Count -ne 3) { throw 'Modern themes must have distinct accents.' }
+
+          $settings.HistoryAppearance = 'Standard'
+          $stream = [IO.MemoryStream]::new()
+          try {
+            $serializer.Serialize($stream,$settings)
+            $stream.Position = 0
+            $loaded = $serializer.Deserialize($stream)
+          }
+          finally { $stream.Dispose() }
+          if ($loaded.HistoryAppearance -ne 'Standard' -or $loaded.HistoryColor -ne 'Blue') {
+            throw 'Standard mode and the preferred modern color must both survive a reload.'
+          }
+          $theme = $themeFor.Invoke($null,@($loaded))
+          $standardPreview = $formType.GetConstructors($flags)[0].Invoke([object[]]@($null,'',$dir,$history,$false,$null,$theme))
+          $standardFolders = $folderType.GetConstructors($flags)[0].Invoke([object[]]@($history,$null,$theme))
+          try {
+            if ($formType.GetField('historyList',$flags).GetValue($standardPreview).OwnerDraw -or
+                $folderType.GetField('folders',$flags).GetValue($standardFolders).OwnerDraw -or
+                $standardPreview.Controls.Find('exportHistoryToExcel',$true)[0].FlatStyle -ne 'Standard') {
+              throw 'Both history windows must use native controls in standard mode.'
+            }
+          }
+          finally { $standardFolders.Dispose(); $standardPreview.Dispose() }
           $filename = [IO.Path]::Combine($dir,'images.xlsx')
           try {
             $form.ClientSize = [Drawing.Size]::new(900,720)
@@ -968,7 +1012,7 @@ jobs:
             Test-HistoryRowPaint $list 2 $true
 
             $folderType = $assembly.GetType('ScreenInk.HistoryFoldersForm',$true)
-            $folderForm = $folderType.GetConstructors($flags)[0].Invoke([object[]]@($history,$null))
+            $folderForm = $folderType.GetConstructors($flags)[0].Invoke([object[]]@($history,$null,$null))
             try {
               $folderForm.Show()
               [Windows.Forms.Application]::DoEvents()
@@ -980,8 +1024,36 @@ jobs:
             }
             finally { $folderForm.Dispose() }
 
-            $writer = $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static)
-            $writer.Invoke($null,[object[]]@($filename,$selected))
+            Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class ScreenInkExportDialog {
+              [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr owner);
+              [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+              public static extern int GetWindowText(IntPtr window, StringBuilder text, int length);
+              [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+          }
+          '@
+            $script:exportCaption = ''
+            $timer = [Windows.Forms.Timer]::new()
+            try {
+              $timer.Interval = 75
+              $timer.add_Tick({
+                $popup = [ScreenInkExportDialog]::GetLastActivePopup($form.Handle)
+                if ($popup -eq [IntPtr]::Zero -or $popup -eq $form.Handle) { return }
+                $title = [Text.StringBuilder]::new(256)
+                [void][ScreenInkExportDialog]::GetWindowText($popup,$title,$title.Capacity)
+                $script:exportCaption = $title.ToString()
+                [void][ScreenInkExportDialog]::PostMessage($popup,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
+              })
+              $timer.Start()
+              $formType.GetMethod('SaveHistoryExcel',$flags).Invoke($form,[object[]]@($filename,$selected))
+            }
+            finally { $timer.Dispose() }
+            if (!$script:exportCaption.StartsWith('Excel') -or ![IO.File]::Exists($filename)) {
+              throw 'Successful Excel export must save the workbook and show a completion dialog.'
+            }
             $copyDir = [IO.Directory]::CreateDirectory([IO.Path]::Combine($dir, 'copies')).FullName
             $copy = $formType.GetMethod('SaveImagesToFolder', $static)
             $errors = [System.Collections.Generic.List[string]]::new()

@@ -21,13 +21,14 @@ namespace ScreenInk
             get { return folders.SelectedItems.Count==1 ? (string)folders.SelectedItems[0].Tag : null; }
         }
 
-        internal HistoryFoldersForm(CaptureHistory history,Func<int,string[],bool> applyRetention)
+        internal HistoryFoldersForm(CaptureHistory history,Func<int,string[],bool> applyRetention,HistoryUi appearance)
         {
+            var theme=appearance ?? HistoryUi.Green;
             this.history=history;
             this.applyRetention=applyRetention;
             Text="ScreenInk  |  履歴フォルダーの管理"; Icon=Ui.AppIcon();
             Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi; StartPosition=FormStartPosition.CenterParent;
-            ClientSize=new Size(865,560); MinimumSize=new Size(690,435); ShowInTaskbar=false; BackColor=Ui.Paper;
+            ClientSize=new Size(865,560); MinimumSize=new Size(690,435); ShowInTaskbar=false; BackColor=theme.Modern ? Ui.Paper : theme.Surface;
             var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(17,12,17,6) };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,62));
@@ -46,7 +47,7 @@ namespace ScreenInk
             intro.Controls.Add(help);
             layout.Controls.Add(intro,0,0);
 
-            var folderCard=new HistoryCard { Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12,3,12,3),
+            var folderCard=new HistoryCard(theme) { Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12,3,12,3),
                 Margin=new Padding(0,0,0,4) };
             folderCard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             folderCard.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
@@ -55,12 +56,12 @@ namespace ScreenInk
             folderCount=Ui.Text("履歴フォルダー",11,true);
             var selectionHelp=Ui.Text("Ctrl＋クリックで複数選択・Shift＋クリックで範囲選択",9);
             selectionHelp.ForeColor=Ui.Muted;
-            var cardHeading=HistoryUi.Tools(folderCount,selectionHelp);
-            cardHeading.BackColor=Color.White;
+            var cardHeading=theme.Tools(folderCount,selectionHelp);
+            cardHeading.BackColor=theme.Card;
             folderCard.Controls.Add(cardHeading,0,0);
             layout.Controls.Add(folderCard,0,1);
 
-            folders=new HistoryTable(true) { Dock=DockStyle.Fill,View=View.Details,FullRowSelect=true,MultiSelect=true,
+            folders=new HistoryTable(theme,true) { Dock=DockStyle.Fill,View=View.Details,FullRowSelect=true,MultiSelect=true,
                 HideSelection=false,AccessibleName="履歴フォルダー",Margin=Padding.Empty };
             folders.Columns.Add("フォルダー名 ↓",162);
             folders.Columns.Add("画像数",70);
@@ -72,30 +73,30 @@ namespace ScreenInk
             MinimumSize=new Size(Math.Max(MinimumSize.Width,folderMinimumWidth),MinimumSize.Height);
             folderCard.Controls.Add(folders,0,1);
 
-            keep=HistoryUi.Button("対象外にする",delegate { SetSelectionProtection(true); });
+            keep=theme.Button("対象外にする",delegate { SetSelectionProtection(true); });
             keep.Name="protectSelectedFolders";
-            removeProtection=HistoryUi.Button("対象に戻す",delegate { SetSelectionProtection(false); });
+            removeProtection=theme.Button("対象に戻す",delegate { SetSelectionProtection(false); });
             removeProtection.Name="unprotectSelectedFolders";
             selectedCount=Ui.Text("",9);
-            toggleFolder=HistoryUi.Button("履歴一覧に追加",ToggleSelectedFolder,true);
+            toggleFolder=theme.Button("履歴一覧に追加",ToggleSelectedFolder,true);
             var actions=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,
-                Padding=new Padding(0,3,0,0),Margin=Padding.Empty,BackColor=Color.White };
+                Padding=new Padding(0,3,0,0),Margin=Padding.Empty,BackColor=theme.Card };
             actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            var policyTools=HistoryUi.Tools(Ui.Text("自動削除",9,true),keep,removeProtection,selectedCount);
-            policyTools.BackColor=Color.White;
+            var policyTools=theme.Tools(Ui.Text("自動削除",9,true),keep,removeProtection,selectedCount);
+            policyTools.BackColor=theme.Card;
             actions.Controls.Add(policyTools,0,0);
             actions.Controls.Add(toggleFolder,1,0);
             folderCard.Controls.Add(actions,0,2);
 
-            autoDelete=new HistoryToggle(true) { Text="自動削除を有効にする",Checked=history.RetentionDays>0,
+            autoDelete=new HistoryToggle(theme,true) { Text="自動削除を有効にする",Checked=history.RetentionDays>0,
                 Font=Font,AutoSize=false,MinimumSize=new Size(0,30),Anchor=AnchorStyles.Left,Name="historyAutoDelete",Cursor=Cursors.Hand };
             autoDelete.MinimumSize=autoDelete.Size=autoDelete.GetPreferredSize(Size.Empty);
             retention=new NumericUpDown { Minimum=1, Maximum=int.MaxValue, Value=history.RetentionDays==0 ? 30 : history.RetentionDays,
                 Width=82, Anchor=AnchorStyles.Left, AccessibleName="保持日数", Name="historyRetentionDays" };
-            apply=HistoryUi.Button("適用",ApplyRetention);
+            apply=theme.Button("適用",ApplyRetention);
             apply.Name="applyHistoryRetention";
-            var settings=new HistoryCard { Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,
+            var settings=new HistoryCard(theme) { Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,
                 Padding=new Padding(12,7,12,4),Margin=new Padding(0,4,0,4) };
             settings.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             settings.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -104,11 +105,11 @@ namespace ScreenInk
             var retentionHelp=Ui.Text("「対象」のうち、最終作業日から保持日数が経過したフォルダーを整理します。今回分は起動中は削除されません。",9);
             retentionHelp.ForeColor=Ui.Muted;
             settings.Controls.Add(retentionHelp,0,1);
-            var retentionTools=HistoryUi.Tools(autoDelete,Ui.Text("保持日数",9),retention,Ui.Text("日",9),apply);
-            retentionTools.BackColor=Color.White;
+            var retentionTools=theme.Tools(autoDelete,Ui.Text("保持日数",9),retention,Ui.Text("日",9),apply);
+            retentionTools.BackColor=theme.Card;
             settings.Controls.Add(retentionTools,0,2);
             layout.Controls.Add(settings,0,2);
-            var close=HistoryUi.Button("閉じる",delegate { Close(); });
+            var close=theme.Button("閉じる",delegate { Close(); });
             close.Anchor=AnchorStyles.Right; close.DialogResult=DialogResult.Cancel;
             CancelButton=close;
             layout.Controls.Add(close,0,3);

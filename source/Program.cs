@@ -604,7 +604,7 @@ namespace ScreenInk
                 }
                 if (settings.Preview || errors.Count>0 || reason!=null)
                 {
-                    preview=new PreviewForm(image,result,settings.Folder,history,scrolling,recorded);
+                    preview=new PreviewForm(image,result,settings.Folder,history,scrolling,recorded,HistoryUi.For(settings));
                     image=null;
                     ShowPreview(reason!=null);
                 }
@@ -647,13 +647,13 @@ namespace ScreenInk
                 foreach (var entry in history.Snapshot())
                 {
                     if (!history.TryLoad(entry,out image)) continue;
-                    preview=new PreviewForm(image,"",settings.Folder,history,entry.Scrolling,entry);
+                    preview=new PreviewForm(image,"",settings.Folder,history,entry.Scrolling,entry,HistoryUi.For(settings));
                     image=null;
                     overlay.HideLayer();
                     ShowPreview(entry.Partial);
                     return;
                 }
-                preview=new PreviewForm(null,"",settings.Folder,history);
+                preview=new PreviewForm(null,"",settings.Folder,history,false,null,HistoryUi.For(settings));
                 overlay.HideLayer();
                 ShowPreview(false);
             }
