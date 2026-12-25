@@ -112,7 +112,8 @@ namespace ScreenInk
 
     internal sealed class ExcelScaleDialog : HistoryDialog
     {
-        private readonly NumericUpDown scale;
+        private readonly NumericUpDown scale,rowHeight;
+        internal decimal RowHeight { get { return rowHeight.Value; } }
         private readonly ComboBox compression;
         private readonly CheckBox resize;
         internal int CompressionLevel { get { return compression.SelectedIndex==2 ? 4 : compression.SelectedIndex==1 ? 2 : 0; } }
@@ -122,23 +123,27 @@ namespace ScreenInk
         internal ExcelScaleDialog(HistoryUi theme)
             : this(theme,new NumericUpDown { Minimum=1,Maximum=int.MaxValue,Value=100,Width=96,AccessibleName="出力倍率 (%)" },
                 new ComboBox { Width=146,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="PNGの可逆圧縮" },
-                new CheckBox { Text="貼り付け倍率に合わせて画像も縮小する",AutoSize=true,Anchor=AnchorStyles.Left }) { }
+                new CheckBox { Text="貼り付け倍率に合わせて画像も縮小する",AutoSize=true,Anchor=AnchorStyles.Left },
+                new NumericUpDown { Minimum=ExcelImageExport.MinRowPoints,Maximum=ExcelImageExport.MaxRowPoints,
+                    Value=ExcelImageExport.DefaultRowPoints,DecimalPlaces=2,Increment=0.25m,Width=96,AccessibleName="行の高さ (pt)" }) { }
 
-        private static Control ExportOptions(NumericUpDown scale,ComboBox compression,CheckBox resize)
+        private static Control ExportOptions(NumericUpDown scale,ComboBox compression,CheckBox resize,NumericUpDown rowHeight)
         {
             var options=new FlowLayoutPanel { FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoSize=true };
             options.Controls.Add(Ui.Row(Ui.Text("倍率"),scale,Ui.Text("%"),Ui.Text("PNG圧縮"),compression));
             options.Controls.Add(resize);
+            options.Controls.Add(Ui.Row(Ui.Text("行の高さ"),rowHeight,Ui.Text("pt")));
             return options;
         }
 
-        private ExcelScaleDialog(HistoryUi theme,NumericUpDown scale,ComboBox compression,CheckBox resize)
+        private ExcelScaleDialog(HistoryUi theme,NumericUpDown scale,ComboBox compression,CheckBox resize,NumericUpDown rowHeight)
             : base(theme,"Excel出力","画像の出力倍率","すべての画像に同じ倍率を適用します。100%は原寸です。",
-                input:ExportOptions(scale,compression,resize))
+                input:ExportOptions(scale,compression,resize,rowHeight))
         {
             this.scale=scale;
             this.compression=compression;
             this.resize=resize;
+            this.rowHeight=rowHeight;
             compression.Items.AddRange(new object[] { "なし","標準 (-o 2)","強め (-o 4)" });
             compression.SelectedIndex=0;
             resize.Enabled=scale.Value<100;

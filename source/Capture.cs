@@ -712,12 +712,14 @@ namespace ScreenInk
             int percent;
             int compressionLevel;
             bool resizeImages;
+            decimal rowHeight;
             using (var scale=new ExcelScaleDialog(theme))
             {
                 if (scale.ShowDialog(this)!=DialogResult.OK) return;
                 percent=scale.Percent;
                 compressionLevel=scale.CompressionLevel;
                 resizeImages=scale.ResizeImages;
+                rowHeight=scale.RowHeight;
             }
             using (var dialog=new SaveFileDialog { Filter="Excel ブック (*.xlsx)|*.xlsx",DefaultExt="xlsx",
                 AddExtension=true,OverwritePrompt=true,
@@ -730,17 +732,17 @@ namespace ScreenInk
                     ShowError("拡張子は .xlsx を指定してください。");
                     return;
                 }
-                SaveHistoryExcel(dialog.FileName,entries,percent,compressionLevel,resizeImages);
+                SaveHistoryExcel(dialog.FileName,entries,percent,compressionLevel,resizeImages,rowHeight);
             }
         }
 
-        private void SaveHistoryExcel(string filename,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages)
+        private void SaveHistoryExcel(string filename,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages,decimal rowHeight)
         {
             try
             {
                 IntPtr previousCursor=Native.SetCursor(Cursors.WaitCursor.Handle);
                 UseWaitCursor=true;
-                try { ExcelImageExport.Write(filename,entries,percent,compressionLevel,resizeImages); }
+                try { ExcelImageExport.Write(filename,entries,percent,compressionLevel,resizeImages,rowHeight); }
                 finally
                 {
                     UseWaitCursor=false;

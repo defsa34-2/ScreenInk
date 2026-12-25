@@ -18,7 +18,8 @@ namespace ScreenInk
         private static readonly XNamespace Relationship="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         private static readonly XNamespace PackageRelationship="http://schemas.openxmlformats.org/package/2006/relationships";
         private static readonly XNamespace ContentType="http://schemas.openxmlformats.org/package/2006/content-types";
-        private const int DefaultRowPoints=15, EmusPerPoint=12700, BlankRows=3, EmusPerPixel=9525, MaxRows=1048576;
+        internal const decimal DefaultRowPoints=18.75m, MinRowPoints=1m, MaxRowPoints=409m;
+        private const int EmusPerPoint=12700, BlankRows=3, EmusPerPixel=9525, MaxRows=1048576;
 
         internal static CaptureHistoryEntry[] InExportOrder(CaptureHistoryEntry[] entries)
         {
@@ -28,8 +29,9 @@ namespace ScreenInk
                 .ThenBy(entry=>entry.FilePath,StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
-        internal static void Write(string destination,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages)
+        internal static void Write(string destination,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages,decimal rowPoints)
         {
+            if (rowPoints<MinRowPoints || rowPoints>MaxRowPoints) throw new ArgumentOutOfRangeException(nameof(rowPoints));
             if (compressionLevel!=0 && compressionLevel!=2 && compressionLevel!=4)
                 throw new ArgumentOutOfRangeException(nameof(compressionLevel));
             if (percent<1) throw new ArgumentOutOfRangeException(nameof(percent));
@@ -41,7 +43,7 @@ namespace ScreenInk
             {
                 using (var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 using (var archive=new ZipArchive(stream,ZipArchiveMode.Create))
-                    WriteWorkbook(archive,InExportOrder(entries),percent,compressionLevel,resizeImages);
+                    WriteWorkbook(archive,InExportOrder(entries),percent,compressionLevel,resizeImages,rowPoints);
 
                 if (File.Exists(destination)) File.Replace(temporary,destination,null);
                 else File.Move(temporary,destination);
@@ -52,7 +54,7 @@ namespace ScreenInk
             }
         }
 
-        private static void WriteWorkbook(ZipArchive archive,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages)
+        private static void WriteWorkbook(ZipArchive archive,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages,decimal rowPoints)
         {
             var anchors=new XElement(Drawing+"wsDr",
                 new XAttribute(XNamespace.Xmlns+"xdr",Drawing),
@@ -60,6 +62,7 @@ namespace ScreenInk
                 new XAttribute(XNamespace.Xmlns+"r",Relationship));
             var imageLinks=Relationships();
             int imageRow=0;
+            decimal rowHeight=rowPoints*EmusPerPoint;
             for (int index=0;index<entries.Length;index++)
             {
                 var entry=entries[index];
@@ -67,8 +70,7 @@ namespace ScreenInk
                 string imagePart="image"+(index+1).ToString(CultureInfo.InvariantCulture)+".png";
                 Size size=EmbedImage(archive,entry.FilePath,imagePart,percent,compressionLevel,resizeImages);
                 long width=ScaleDimension(size.Width,percent), height=ScaleDimension(size.Height,percent);
-                const int rowHeight=DefaultRowPoints*EmusPerPoint;
-                long imageRows=(height+rowHeight-1)/rowHeight;
+                long imageRows=(long)Math.Ceiling(height/rowHeight);
                 if (imageRow+imageRows>MaxRows)
                     throw new IOException("選択した画像をExcelの1シートに収められませんでした。");
 
@@ -91,7 +93,7 @@ namespace ScreenInk
                         new XAttribute(Relationship+"id","rId1")))));
             WriteXml(archive,"xl/_rels/workbook.xml.rels",Relationships(Link("rId1","worksheet","worksheets/sheet1.xml")));
             WriteXml(archive,"xl/worksheets/sheet1.xml",new XElement(Sheet+"worksheet",
-                new XElement(Sheet+"sheetFormatPr",new XAttribute("defaultRowHeight",DefaultRowPoints)),
+                new XElement(Sheet+"sheetFormatPr",new XAttribute("defaultRowHeight",rowPoints)),
                 new XElement(Sheet+"sheetData"),
                 new XElement(Sheet+"drawing",new XAttribute(Relationship+"id","rId1"))));
             WriteXml(archive,"xl/worksheets/_rels/sheet1.xml.rels",Relationships(Link("rId1","drawing","../drawings/drawing1.xml")));
