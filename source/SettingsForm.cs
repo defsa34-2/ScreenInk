@@ -112,7 +112,14 @@ namespace ScreenInk
             Add(p,Label("レーザーの軌跡が消えるまで（秒）"));
             laserSeconds.Value=draft.LaserTrailMilliseconds/1000m;
             Add(p,Ui.Row(laserSeconds,Ui.Text("マウスボタンを離してからの時間",9)));
-            return p;
+
+            var scroll=new Panel { Dock=DockStyle.Fill,AutoScroll=true,Margin=Padding.Empty };
+            p.AutoScroll=false;
+            p.AutoSize=true;
+            p.AutoSizeMode=AutoSizeMode.GrowAndShrink;
+            p.Dock=DockStyle.Top;
+            scroll.Controls.Add(p);
+            return scroll;
         }
         private void SyncColors(int index)
         {

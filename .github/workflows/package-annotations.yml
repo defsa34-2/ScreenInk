@@ -22,6 +22,40 @@ jobs:
           if (!$msbuild) { throw 'MSBuild was not found.' }
           & $msbuild source\ScreenInk.csproj /t:Rebuild /p:Configuration=Release /v:minimal
           if ($LASTEXITCODE -ne 0) { throw 'ScreenInk build failed.' }
+      - name: Check pen settings scroll bounds
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path 'source/bin/Release/ScreenInk.exe').Path)
+          $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
+          $settings = $assembly.GetType('ScreenInk.Settings',$true).GetMethod('Defaults').Invoke($null,$null)
+          $type = $assembly.GetType('ScreenInk.SettingsForm',$true)
+          $form = $type.GetConstructors($flags)[0].Invoke([object[]]@($settings,$null,$null,'settings.xml'))
+          try {
+            $form.Show()
+            [Windows.Forms.Application]::DoEvents()
+            $scroll = $type.GetField('pages',$flags).GetValue($form)[0]
+            $laser = $type.GetField('laserSeconds',$flags).GetValue($form)
+            $content = $scroll.Controls[0]
+            $laserBottom = $content.PointToClient($laser.PointToScreen([Drawing.Point]::new(0,$laser.Height))).Y
+            if ($content.Height -gt $laserBottom + 20) {
+              throw 'Pen settings content must end just below the laser duration control.'
+            }
+            if ($scroll.VerticalScroll.Visible) {
+              throw 'The pen page must fit at the default settings window size.'
+            }
+
+            $form.Height = $form.MinimumSize.Height
+            [Windows.Forms.Application]::DoEvents()
+            if ($content.Height -gt $scroll.ClientSize.Height -and !$scroll.VerticalScroll.Visible) {
+              throw 'The laser duration needs to remain reachable in a shorter window.'
+            }
+            if ($scroll.DisplayRectangle.Height -gt [Math]::Max($scroll.ClientSize.Height,$content.Height) + 2) {
+              throw 'The scrollbar must not reach blank space below the pen settings content.'
+            }
+          }
+          finally { $form.Dispose() }
       - name: Check legacy shortcut settings and reset
         shell: powershell
         run: |
