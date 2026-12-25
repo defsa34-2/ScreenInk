@@ -535,7 +535,7 @@ jobs:
               $autoDelete = $foldersWindow.Controls.Find('historyAutoDelete', $true)[0]
               $labelWidth = [Windows.Forms.TextRenderer]::MeasureText($autoDelete.Text,$autoDelete.Font).Width
               if ($autoDelete.Width -lt $labelWidth + 44 * $autoDelete.DeviceDpi / 96) {
-                throw 'The automatic deletion switch must leave room for its complete label.'
+                throw "The automatic deletion switch measured $($autoDelete.Width) px, with a ${labelWidth} px text label at $($autoDelete.DeviceDpi) DPI."
               }
               $foldersWindow.Width = $foldersWindow.MinimumSize.Width
               [Windows.Forms.Application]::DoEvents()

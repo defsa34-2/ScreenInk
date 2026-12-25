@@ -122,7 +122,7 @@ namespace ScreenInk
         public override Size GetPreferredSize(Size proposedSize)
         {
             if (!isSwitch || SystemInformation.HighContrast) return base.GetPreferredSize(proposedSize);
-            Size label=TextRenderer.MeasureText(Text,Font,Size.Empty,HistoryUi.TextFlags);
+            Size label=TextRenderer.MeasureText(Text,Font);
             return new Size(Math.Max(MinimumSize.Width,label.Width+SwitchLabelOffset+4),
                 Math.Max(MinimumSize.Height,Math.Max(label.Height,DeviceDpi*20/96)+4));
         }

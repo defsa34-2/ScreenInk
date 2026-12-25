@@ -89,7 +89,7 @@ namespace ScreenInk
             folderCard.Controls.Add(actions,0,2);
 
             autoDelete=new HistoryToggle(true) { Text="自動削除を有効にする",Checked=history.RetentionDays>0,
-                AutoSize=false,MinimumSize=new Size(0,30),Anchor=AnchorStyles.Left,Name="historyAutoDelete",Cursor=Cursors.Hand };
+                Font=Font,AutoSize=false,MinimumSize=new Size(0,30),Anchor=AnchorStyles.Left,Name="historyAutoDelete",Cursor=Cursors.Hand };
             autoDelete.MinimumSize=autoDelete.Size=autoDelete.GetPreferredSize(Size.Empty);
             retention=new NumericUpDown { Minimum=1, Maximum=int.MaxValue, Value=history.RetentionDays==0 ? 30 : history.RetentionDays,
                 Width=82, Anchor=AnchorStyles.Left, AccessibleName="保持日数", Name="historyRetentionDays" };
