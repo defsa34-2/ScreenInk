@@ -105,13 +105,32 @@ namespace ScreenInk
             return RecordImage(path,image,result,scrolling,partial);
         }
 
-        internal int ImportImageFolder(string folder,List<string> errors)
+        internal static bool IsImportImageFile(string path)
         {
-            // Snapshot the source paths before writing any PNGs to the current history session.
-            var paths=Directory.EnumerateFiles(folder)
-                .Where(path=>IsPng(path) || IsJpeg(path))
-                .OrderBy(path=>Path.GetFileName(path),StringComparer.OrdinalIgnoreCase)
-                .ToArray();
+            return IsPng(path) || IsJpeg(path);
+        }
+
+        internal int ImportImagePaths(IEnumerable<string> sources,List<string> errors)
+        {
+            // Collect the paths first so a history folder drop cannot pick up the copies it creates.
+            var paths=new List<string>();
+            var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string source in sources)
+            {
+                try
+                {
+                    if ((File.GetAttributes(source)&FileAttributes.Directory)!=0)
+                    {
+                        var images=Directory.EnumerateFiles(source).Where(IsImportImageFile)
+                            .OrderBy(path=>Path.GetFileName(path),StringComparer.OrdinalIgnoreCase);
+                        foreach (string image in images)
+                            if (seen.Add(image)) paths.Add(image);
+                    }
+                    else if (IsImportImageFile(source) && seen.Add(source)) paths.Add(source);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                { errors.Add(source+" — "+ex.Message); }
+            }
             int count=0;
             foreach (string path in paths)
             {

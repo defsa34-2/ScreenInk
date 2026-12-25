@@ -533,8 +533,11 @@ namespace ScreenInk
             {
                 View=View.Details, VirtualMode=true, FullRowSelect=true, MultiSelect=false,
                 HideSelection=false, ShowItemToolTips=true, Dock=DockStyle.Fill, Margin=Padding.Empty,
-                AccessibleName="キャプチャ履歴"
+                AccessibleName="キャプチャ履歴", AllowDrop=true,
+                AccessibleDescription="PNG、JPG、JPEGや画像フォルダーをドロップして取り込めます。"
             };
+            historyList.DragEnter+=OnHistoryDragEnter;
+            historyList.DragDrop+=OnHistoryDragDrop;
             historyList.Columns.Add("☐ 選択",66);
             historyList.ColumnClick+=delegate(object sender,ColumnClickEventArgs e)
             {
@@ -755,6 +758,32 @@ namespace ScreenInk
                 source=dialog.SelectedPath;
             }
 
+            ImportImages(new[] { source });
+        }
+
+        private static string[] GetHistoryDropPaths(DragEventArgs e)
+        {
+            if ((e.AllowedEffect&DragDropEffects.Copy)==0 || e.Data==null) return Array.Empty<string>();
+            return e.Data.GetData(DataFormats.FileDrop,false) as string[] ?? Array.Empty<string>();
+        }
+
+        private static void OnHistoryDragEnter(object sender,DragEventArgs e)
+        {
+            e.Effect=Array.Exists(GetHistoryDropPaths(e),path=>CaptureHistory.IsImportImageFile(path) || Directory.Exists(path))
+                ? DragDropEffects.Copy : DragDropEffects.None;
+        }
+
+        private void OnHistoryDragDrop(object sender,DragEventArgs e)
+        {
+            OnHistoryDragEnter(sender,e);
+            if (e.Effect!=DragDropEffects.Copy) return;
+            string[] paths=GetHistoryDropPaths(e);
+            // Let Explorer finish the drop before showing wait feedback or a modal dialog.
+            BeginInvoke(new Action(()=>ImportImages(paths)));
+        }
+
+        private void ImportImages(string[] sources)
+        {
             var errors=new List<string>();
             int count;
             try
@@ -763,7 +792,7 @@ namespace ScreenInk
                 try
                 {
                     UseWaitCursor=true;
-                    count=history.ImportImageFolder(source,errors);
+                    count=history.ImportImagePaths(sources,errors);
                     ReloadHistoryEntries();
                 }
                 finally
@@ -774,7 +803,7 @@ namespace ScreenInk
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                ShowError("画像フォルダーを取り込めませんでした。\n"+ex.Message);
+                ShowError("画像を取り込めませんでした。\n"+ex.Message);
                 return;
             }
 
@@ -784,7 +813,7 @@ namespace ScreenInk
                 message+="\n取り込めなかった画像: "+errors.Count+"件\n\n"+
                     string.Join("\n",errors.GetRange(0,Math.Min(6,errors.Count)));
             else if (count==0)
-                message="フォルダー内に対象の画像（PNG、JPG、JPEG）がありませんでした。";
+                message="取り込める画像（PNG、JPG、JPEG）がありませんでした。";
             MessageBox.Show(this,message,"画像の取り込み結果",MessageBoxButtons.OK,
                 errors.Count>0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
         }

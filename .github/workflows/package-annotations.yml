@@ -2,7 +2,7 @@ name: Package ScreenInk for Windows
 
 on:
   push:
-    branches: [main, screenink-drawing, screenink-shortcuts, screenink-mouse-menu, screenink-shortcut-preview, screenink-capture-history, screenink-history-delete, 20261223_capture-history-management]
+    branches: [main, screenink-drawing, screenink-shortcuts, screenink-mouse-menu, screenink-shortcut-preview, screenink-capture-history, screenink-history-delete, 20261223_capture-history-management, 20261225_preview-image-drop]
   workflow_dispatch:
 
 permissions:
@@ -895,10 +895,10 @@ jobs:
             $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($second))
             $jpegBefore = [Convert]::ToBase64String([IO.File]::ReadAllBytes($jpeg))
             $errors = [System.Collections.Generic.List[string]]::new()
-            $count = $type.GetMethod('ImportImageFolder',$flags).Invoke($history,@($source,$errors))
+            $count = $type.GetMethod('ImportImagePaths',$flags).Invoke($history,[object[]]@(([string[]]@($source,$second)),$errors))
             $entries = $type.GetMethod('Snapshot',$flags).Invoke($history,$null)
             if ($count -ne 4 -or $errors.Count -ne 1 -or $entries.Count -ne 4) {
-              throw 'Import must take all top-level PNG and JPEG images and report the broken file.'
+              throw 'Import must take all top-level PNG and JPEG images, skip duplicate paths, and report the broken file.'
             }
             $entryType = $entries[0].GetType()
             $file = $entryType.GetProperty('FilePath',$flags)
@@ -1020,6 +1020,23 @@ jobs:
             $form.Show()
             [Windows.Forms.Application]::DoEvents()
             $list = $formType.GetField('historyList', $flags).GetValue($form)
+            if (!$list.AllowDrop) { throw 'The history list must accept file drops.' }
+            $dragEnter = [Windows.Forms.Control].GetMethod('OnDragEnter',$flags)
+            $data = [Windows.Forms.DataObject]::new()
+            $data.SetData([Windows.Forms.DataFormats]::FileDrop,$false,[string[]]@(
+              [IO.Path]::Combine($root,'20261223_001'),[IO.Path]::Combine($dir,'external.jpeg')))
+            $drag = [Windows.Forms.DragEventArgs]::new($data,0,0,0,
+              [Windows.Forms.DragDropEffects]::Copy,[Windows.Forms.DragDropEffects]::None)
+            $dragEnter.Invoke($list,@($drag))
+            if ($drag.Effect -ne [Windows.Forms.DragDropEffects]::Copy) {
+              throw 'Dropping images and folders must offer copying.'
+            }
+            $data.SetData([Windows.Forms.DataFormats]::FileDrop,$false,[string[]]@(
+              [IO.Path]::Combine($dir,'unsupported.txt')))
+            $dragEnter.Invoke($list,@($drag))
+            if ($drag.Effect -ne [Windows.Forms.DragDropEffects]::None) {
+              throw 'Unsupported files must not be accepted as image drops.'
+            }
             $form.Width = $form.MinimumSize.Width
             [Windows.Forms.Application]::DoEvents()
             $totalWidth = ($list.Columns | Measure-Object -Property Width -Sum).Sum
@@ -1144,23 +1161,29 @@ jobs:
               [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
           }
           '@
-            $script:exportCaption = ''
-            $timer = [Windows.Forms.Timer]::new()
-            try {
-              $timer.Interval = 75
-              $timer.add_Tick({
-                $popup = [ScreenInkExportDialog]::GetLastActivePopup($form.Handle)
-                if ($popup -eq [IntPtr]::Zero -or $popup -eq $form.Handle) { return }
-                $title = [Text.StringBuilder]::new(256)
-                [void][ScreenInkExportDialog]::GetWindowText($popup,$title,$title.Capacity)
-                $script:exportCaption = $title.ToString()
-                [void][ScreenInkExportDialog]::PostMessage($popup,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
-              })
-              $timer.Start()
+            function Invoke-WithResultDialog([scriptblock]$action) {
+              $script:resultCaption = ''
+              $timer = [Windows.Forms.Timer]::new()
+              try {
+                $timer.Interval = 75
+                $timer.add_Tick({
+                  $popup = [ScreenInkExportDialog]::GetLastActivePopup($form.Handle)
+                  if ($popup -eq [IntPtr]::Zero -or $popup -eq $form.Handle) { return }
+                  $title = [Text.StringBuilder]::new(256)
+                  [void][ScreenInkExportDialog]::GetWindowText($popup,$title,$title.Capacity)
+                  $script:resultCaption = $title.ToString()
+                  [void][ScreenInkExportDialog]::PostMessage($popup,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
+                })
+                $timer.Start()
+                & $action
+              }
+              finally { $timer.Dispose() }
+              $script:resultCaption
+            }
+            $exportCaption = Invoke-WithResultDialog {
               $formType.GetMethod('SaveHistoryExcel',$flags).Invoke($form,[object[]]@($filename,$selected))
             }
-            finally { $timer.Dispose() }
-            if (!$script:exportCaption.StartsWith('Excel') -or ![IO.File]::Exists($filename)) {
+            if (!$exportCaption.StartsWith('Excel') -or ![IO.File]::Exists($filename)) {
               throw 'Successful Excel export must save the workbook and show a completion dialog.'
             }
             $copyDir = [IO.Directory]::CreateDirectory([IO.Path]::Combine($dir, 'copies')).FullName
@@ -1173,6 +1196,19 @@ jobs:
             }
             if ([IO.Directory]::GetFiles($copyDir, '*.png').Length -ne 6) {
               throw 'Batch PNG save must preserve previously exported files.'
+            }
+
+            $dropFile = [IO.Path]::Combine($dir,'external dropped image.png')
+            [IO.File]::Copy([IO.Directory]::GetFiles($copyDir,'*.png')[0],$dropFile)
+            $data.SetData([Windows.Forms.DataFormats]::FileDrop,$false,[string[]]@($dropFile,$copyDir))
+            $beforeDrop = $list.VirtualListSize
+            $dropCaption = Invoke-WithResultDialog {
+              [Windows.Forms.Control].GetMethod('OnDragDrop',$flags).Invoke($list,@($drag))
+              [Windows.Forms.Application]::DoEvents()
+            }
+            if ([string]::IsNullOrEmpty($dropCaption) -or $list.VirtualListSize -ne $beforeDrop + 7 -or
+                $getChecked.Invoke($form,$null).Count -ne 3 -or ![IO.File]::Exists($dropFile)) {
+              throw 'A mixed drop must import the file and folder images, show a result and preserve the source and checked rows.'
             }
           }
           finally { $form.Dispose(); $history.Dispose() }
