@@ -16,10 +16,8 @@ namespace ScreenInk
         private readonly CheckBox autoDelete;
         private readonly Func<int,string[],bool> applyRetention;
 
-        internal string SelectedFolder
-        {
-            get { return folders.SelectedItems.Count==1 ? (string)folders.SelectedItems[0].Tag : null; }
-        }
+        internal string[] FoldersToAdd { get; private set; } = Array.Empty<string>();
+        internal string FolderToRemove { get; private set; }
 
         internal HistoryFoldersForm(CaptureHistory history,Func<int,string[],bool> applyRetention,HistoryUi appearance)
         {
@@ -28,7 +26,7 @@ namespace ScreenInk
             this.applyRetention=applyRetention;
             Text="ScreenInk  |  履歴フォルダーの管理"; Icon=Ui.AppIcon();
             Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi; StartPosition=FormStartPosition.CenterParent;
-            ClientSize=new Size(865,560); MinimumSize=new Size(690,435); ShowInTaskbar=false; BackColor=theme.Modern ? Ui.Paper : theme.Surface;
+            ClientSize=new Size(865,560); MinimumSize=new Size(690,435); ShowInTaskbar=false; BackColor=theme.Surface;
             var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(17,12,17,6) };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,62));
@@ -57,7 +55,7 @@ namespace ScreenInk
             var selectionHelp=Ui.Text("Ctrl＋クリックで複数選択・Shift＋クリックで範囲選択",9);
             selectionHelp.ForeColor=Ui.Muted;
             var cardHeading=theme.Tools(folderCount,selectionHelp);
-            cardHeading.BackColor=theme.Card;
+            cardHeading.Padding=new Padding(8,0,0,0);
             folderCard.Controls.Add(cardHeading,0,0);
             layout.Controls.Add(folderCard,0,1);
 
@@ -78,7 +76,8 @@ namespace ScreenInk
             removeProtection=theme.Button("対象に戻す",delegate { SetSelectionProtection(false); });
             removeProtection.Name="unprotectSelectedFolders";
             selectedCount=Ui.Text("",9);
-            toggleFolder=theme.Button("履歴一覧に追加",ToggleSelectedFolder,true);
+            toggleFolder=theme.Button("履歴一覧に追加",ApplyFolderSelection,true);
+            toggleFolder.Name="applyHistoryFolderSelection";
             var actions=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,
                 Padding=new Padding(0,3,0,0),Margin=Padding.Empty,BackColor=theme.Card };
             actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -119,7 +118,10 @@ namespace ScreenInk
             retention.TextChanged+=delegate { UpdateRetentionControls(); };
             retention.ValueChanged+=delegate { UpdateRetentionControls(); };
             folders.SelectedIndexChanged+=delegate { UpdateButtons(); };
-            folders.DoubleClick+=ToggleSelectedFolder;
+            folders.DoubleClick+=delegate
+            {
+                if (folders.SelectedItems.Count==1) ApplyFolderSelection(folders,EventArgs.Empty);
+            };
             RefreshFolders();
             UpdateRetentionControls();
         }
@@ -186,11 +188,12 @@ namespace ScreenInk
             selectedCount.Text=selection.Length+"件選択";
             keep.Enabled=selection.Any(item=>item.SubItems[3].Text=="対象");
             removeProtection.Enabled=selection.Any(item=>item.SubItems[3].Text=="対象外");
-            string path=SelectedFolder;
-            bool current=path!=null && history.IsCurrentFolder(path);
-            toggleFolder.Enabled=path!=null && !current;
-            toggleFolder.Text=current ? "今回分を表示中"
-                : path!=null && history.IsFolderOpen(path) ? "履歴一覧から外す" : "履歴一覧に追加";
+            var paths=selection.Select(item=>(string)item.Tag).ToArray();
+            string single=paths.Length==1 ? paths[0] : null;
+            bool current=single!=null && history.IsCurrentFolder(single);
+            bool remove=single!=null && history.IsFolderOpen(single) && !current;
+            toggleFolder.Enabled=remove || paths.Any(CanAddFolder);
+            toggleFolder.Text=current ? "今回分を表示中" : remove ? "履歴一覧から外す" : "履歴一覧に追加";
         }
 
         private void SetSelectionProtection(bool protect)
@@ -213,9 +216,18 @@ namespace ScreenInk
                     "ScreenInk",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
 
-        private void ToggleSelectedFolder(object sender,EventArgs e)
+        private bool CanAddFolder(string path)
         {
-            if (toggleFolder.Enabled) DialogResult=DialogResult.OK;
+            return !history.IsCurrentFolder(path) && !history.IsFolderOpen(path);
+        }
+
+        private void ApplyFolderSelection(object sender,EventArgs e)
+        {
+            if (!toggleFolder.Enabled) return;
+            var paths=folders.SelectedItems.Cast<ListViewItem>().Select(item=>(string)item.Tag).ToArray();
+            FoldersToAdd=paths.Where(CanAddFolder).ToArray();
+            FolderToRemove=FoldersToAdd.Length==0 && paths.Length==1 ? paths[0] : null;
+            DialogResult=DialogResult.OK;
         }
     }
 }

@@ -59,6 +59,16 @@ jobs:
             if ($scroll.DisplayRectangle.Height -gt [Math]::Max($scroll.ClientSize.Height,$content.Height) + 2) {
               throw 'The scrollbar must not reach blank space below the pen settings content.'
             }
+
+            $type.GetMethod('SelectPage',$flags).Invoke($form,@(3))
+            [Windows.Forms.Application]::DoEvents()
+            $palette = $form.Controls.Find('historyColor',$true)[0]
+            $hint = $form.Controls.Find('historyAppearanceHint',$true)[0]
+            $paletteBottom = $palette.PointToScreen([Drawing.Point]::new(0,$palette.Height)).Y
+            $hintTop = $hint.PointToScreen([Drawing.Point]::Empty).Y
+            if ($palette.Bottom -gt $palette.Parent.ClientSize.Height -or $hintTop - $paletteBottom -lt 4) {
+              throw "The appearance dropdown needs an unclipped bottom and spacing before the help text."
+            }
           }
           finally { $form.Dispose() }
       - name: Check legacy shortcut settings and reset
@@ -554,6 +564,7 @@ jobs:
             $applyRetention = $formType.GetMethod('ApplyHistoryRetentionDays', $flags).CreateDelegate(
               $foldersCtor.GetParameters()[1].ParameterType, $preview)
             $foldersWindow = $foldersCtor.Invoke(@($history, $applyRetention,$null))
+            $addFolders = $formType.GetMethod('AddHistoryFolders', $flags)
             try {
               $folderRows = $foldersType.GetField('folders', $flags).GetValue($foldersWindow).Items
               $expected = @($today + '_002'; $today + '_001'; 5..1 | ForEach-Object { '{0}_{1:000}' -f $oldPrefix, $_ })
@@ -601,6 +612,25 @@ jobs:
               if ($retentionProperty.GetValue($history) -ne 30 -or !(Test-Path -LiteralPath $paths[1])) {
                 throw 'Apply must update the number of days without removing unexpired folders.'
               }
+              $folderList.SelectedIndices.Clear()
+              $folderRows[1].Selected = $true
+              $folderRows[2].Selected = $true
+              $folderRows[3].Selected = $true
+              $folderRows[4].Selected = $true
+              $action = $foldersWindow.Controls.Find('applyHistoryFolderSelection',$true)[0]
+              if (!$action.Enabled) { throw 'Multi-select history folder addition must be available.' }
+              $action.PerformClick()
+              $requested = $foldersType.GetProperty('FoldersToAdd',$flags).GetValue($foldersWindow)
+              if ($requested.Count -ne 2 -or $paths[4] -notin $requested -or $paths[5] -notin $requested) {
+                throw 'Batch addition must include only the selected folders that are not shown yet.'
+              }
+              $addFolders.Invoke($preview,[object[]]@(,$requested))
+              if ($snapshot.Invoke($history,$null).Count -ne 7) {
+                throw 'One batch addition must load both archived folders.'
+              }
+              $remove = $formType.GetMethod('RemoveHistoryFolder',$flags)
+              $remove.Invoke($preview,@($paths[4]))
+              $remove.Invoke($preview,@($paths[5]))
             }
             finally { $foldersWindow.Dispose() }
             $entries = $snapshot.Invoke($history, $null)
@@ -617,14 +647,14 @@ jobs:
                 !$formType.GetMethod('SelectHistoryEntry', $flags).Invoke($preview, @($archived))) {
               throw 'An archived image could not be previewed.'
             }
-            $toggleFolder = $formType.GetMethod('ToggleHistoryFolder', $flags)
-            $toggleFolder.Invoke($preview, @($paths[2]))
+            $removeFolder = $formType.GetMethod('RemoveHistoryFolder', $flags)
+            $removeFolder.Invoke($preview, @($paths[2]))
             $displayed = $formType.GetField('currentEntry', $flags).GetValue($preview)
             if ($snapshot.Invoke($history, $null).Count -ne 4 -or [object]::ReferenceEquals($displayed, $archived) -or
                 !(Test-Path -LiteralPath $path.GetValue($archived))) {
               throw 'Removing a folder from the list must preserve files and select a visible image.'
             }
-            $toggleFolder.Invoke($preview, @($paths[2]))
+            $addFolders.Invoke($preview, [object[]]@(,([string[]]@($paths[2]))))
             if ($snapshot.Invoke($history, $null).Count -ne 5) { throw 'A removed folder could not be added again.' }
             $candidates = $getCandidates.Invoke($history, @(14))
             if ($candidates.Length -ne 2 -or $paths[1] -notin $candidates -or $paths[4] -notin $candidates) {
@@ -1000,7 +1030,7 @@ jobs:
                   $graphics,$table.Items[$index],$bounds,$index,$paintState)
                 $table.GetType().GetMethod('OnDrawItem',$flags).Invoke($table,@($drawArgs))
                 $accent = if ($expectedSelected) { [Drawing.Color]::FromArgb(15,100,88) } else { [Drawing.Color]::White }
-                $fill = if ($expectedSelected) { [Drawing.Color]::FromArgb(228,242,239) } else { [Drawing.Color]::White }
+                $fill = if ($expectedSelected) { [Drawing.Color]::FromArgb(195,229,216) } else { [Drawing.Color]::White }
                 if ($image.GetPixel($bounds.Left+1,$bounds.Top+5).ToArgb() -ne $accent.ToArgb() -or
                     $image.GetPixel($bounds.Left+$table.Columns[0].Width+4,$bounds.Top+5).ToArgb() -ne $fill.ToArgb()) {
                   throw "History row $index did not paint from its actual selection state across both columns."

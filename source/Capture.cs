@@ -746,8 +746,9 @@ namespace ScreenInk
             {
                 using (var dialog=new HistoryFoldersForm(history,ApplyHistoryRetentionDays,theme))
                 {
-                    if (dialog.ShowDialog(this)==DialogResult.OK)
-                        ToggleHistoryFolder(dialog.SelectedFolder);
+                    if (dialog.ShowDialog(this)!=DialogResult.OK) return;
+                    if (dialog.FolderToRemove!=null) RemoveHistoryFolder(dialog.FolderToRemove);
+                    else AddHistoryFolders(dialog.FoldersToAdd);
                 }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -756,15 +757,29 @@ namespace ScreenInk
             }
         }
 
-        private void ToggleHistoryFolder(string folder)
+        private void AddHistoryFolders(string[] folders)
         {
-            if (history.IsFolderOpen(folder))
+            var errors=new List<string>();
+            UseWaitCursor=true;
+            try
             {
-                if (currentEntry!=null && string.Equals(Path.GetDirectoryName(currentEntry.FilePath),folder,
-                    StringComparison.OrdinalIgnoreCase) && !ResolveEdits()) return;
-                history.RemoveFolderFromList(folder);
+                foreach (string folder in folders)
+                {
+                    try { history.OpenFolder(folder); }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    { errors.Add(Path.GetFileName(folder)+" — "+ex.Message); }
+                }
+                ReloadHistoryEntries();
             }
-            else history.OpenFolder(folder);
+            finally { UseWaitCursor=false; }
+            if (errors.Count>0) ShowBatchErrors("追加できない履歴フォルダーがあります。",errors);
+        }
+
+        private void RemoveHistoryFolder(string folder)
+        {
+            if (currentEntry!=null && string.Equals(Path.GetDirectoryName(currentEntry.FilePath),folder,
+                StringComparison.OrdinalIgnoreCase) && !ResolveEdits()) return;
+            history.RemoveFolderFromList(folder);
             ReloadHistoryEntries();
         }
 
