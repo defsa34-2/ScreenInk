@@ -105,11 +105,11 @@ namespace ScreenInk
             return RecordImage(path,image,result,scrolling,partial);
         }
 
-        internal int ImportPngFolder(string folder,List<string> errors)
+        internal int ImportImageFolder(string folder,List<string> errors)
         {
             // Snapshot the source paths before writing any PNGs to the current history session.
-            var paths=Directory.EnumerateFiles(folder,"*.png")
-                .Where(IsPng)
+            var paths=Directory.EnumerateFiles(folder)
+                .Where(path=>IsPng(path) || IsJpeg(path))
                 .OrderBy(path=>Path.GetFileName(path),StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             int count=0;
@@ -123,8 +123,9 @@ namespace ScreenInk
                     using (var stream=File.OpenRead(path))
                     using (var image=new Bitmap(stream))
                     {
-                        if (image.RawFormat.Guid!=ImageFormat.Png.Guid)
-                            throw new IOException("PNG形式の画像ではありません。");
+                        Guid format=IsPng(path) ? ImageFormat.Png.Guid : ImageFormat.Jpeg.Guid;
+                        if (image.RawFormat.Guid!=format)
+                            throw new IOException("画像形式と拡張子が一致しません。");
                         Add(image,"取り込み元: "+name,false,false);
                     }
                     count++;
@@ -359,6 +360,13 @@ namespace ScreenInk
             return Directory.GetDirectories(folder).Length==0 && Directory.GetFiles(folder).All(path=>
                 (IsPng(path) || Path.GetFileName(path)==LockName || Path.GetFileName(path)==WorkName) &&
                 (File.GetAttributes(path)&FileAttributes.ReparsePoint)==0);
+        }
+
+        private static bool IsJpeg(string path)
+        {
+            string extension=Path.GetExtension(path);
+            return extension.Equals(".jpg",StringComparison.OrdinalIgnoreCase) ||
+                extension.Equals(".jpeg",StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool IsPng(string path)

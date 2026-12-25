@@ -639,7 +639,7 @@ jobs:
               throw 'Archived images must be added once and browsing must not change expiration.'
             }
             $panel = $preview.Controls.Find('historyPanel', $true)[0]
-            foreach ($name in @('manageHistoryFolders', 'openHistoryFolder', 'importPngFolder')) {
+            foreach ($name in @('manageHistoryFolders', 'openHistoryFolder', 'importImageFolder')) {
               if ($panel.Controls.Find($name, $true).Length -ne 1) { throw "Missing history panel action: $name" }
             }
             $archived = $entries[3]
@@ -860,7 +860,7 @@ jobs:
             }
           }
           finally { $history.Dispose() }
-      - name: Check PNG import from an external folder
+      - name: Check PNG and JPEG import from an external folder
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -874,29 +874,57 @@ jobs:
           $nested = [IO.Directory]::CreateDirectory((Join-Path $source 'Nested')).FullName
           $first = [IO.Path]::Combine($source,'01 - capture.PNG')
           $second = [IO.Path]::Combine($source,'02 notes from another tool.png')
+          $jpg = [IO.Path]::Combine($source,'03 external.JPG')
+          $jpeg = [IO.Path]::Combine($source,'04 external.jpeg')
           $image = [Drawing.Bitmap]::new(84,32)
           $history = $type.GetConstructors($flags)[0].Invoke([object[]]@($dir,0,[Action[string]]{param($message)}))
           try {
             $image.Save($first,[Drawing.Imaging.ImageFormat]::Png)
             $image.SetPixel(0,0,[Drawing.Color]::Blue)
             $image.Save($second,[Drawing.Imaging.ImageFormat]::Png)
+            $graphics = [Drawing.Graphics]::FromImage($image)
+            try {
+              $graphics.Clear([Drawing.Color]::DarkSlateBlue)
+              $graphics.FillRectangle([Drawing.Brushes]::OrangeRed,10,6,38,23)
+            }
+            finally { $graphics.Dispose() }
+            $image.Save($jpg,[Drawing.Imaging.ImageFormat]::Jpeg)
+            $image.Save($jpeg,[Drawing.Imaging.ImageFormat]::Jpeg)
             $image.Save((Join-Path $nested 'not included.png'),[Drawing.Imaging.ImageFormat]::Png)
             Set-Content -LiteralPath (Join-Path $source 'broken.png') -Value 'invalid image'
             $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($second))
+            $jpegBefore = [Convert]::ToBase64String([IO.File]::ReadAllBytes($jpeg))
             $errors = [System.Collections.Generic.List[string]]::new()
-            $count = $type.GetMethod('ImportPngFolder',$flags).Invoke($history,@($source,$errors))
+            $count = $type.GetMethod('ImportImageFolder',$flags).Invoke($history,@($source,$errors))
             $entries = $type.GetMethod('Snapshot',$flags).Invoke($history,$null)
-            if ($count -ne 2 -or $errors.Count -ne 1 -or $entries.Count -ne 2) {
-              throw 'Import must take both valid top-level PNGs and report the broken file.'
+            if ($count -ne 4 -or $errors.Count -ne 1 -or $entries.Count -ne 4) {
+              throw 'Import must take all top-level PNG and JPEG images and report the broken file.'
             }
             $entryType = $entries[0].GetType()
             $file = $entryType.GetProperty('FilePath',$flags)
             $result = $entryType.GetProperty('Result',$flags)
             $size = $entryType.GetProperty('Size',$flags).GetValue($entries[0])
             if ($size -ne $image.Size) { throw 'Imported dimensions must be available immediately.' }
-            if (!$result.GetValue($entries[0]).EndsWith('02 notes from another tool.png') -or
-                $file.GetValue($entries[0]) -eq $second) {
+            if (!$result.GetValue($entries[0]).EndsWith('04 external.jpeg') -or
+                $file.GetValue($entries[0]) -eq $jpeg) {
               throw 'Imported files must be registered in filename order as standalone history copies.'
+            }
+            foreach ($i in 0..1) {
+              $original = [Drawing.Bitmap]::new(@($jpeg,$jpg)[$i])
+              $imported = [Drawing.Bitmap]::new([string]$file.GetValue($entries[$i]))
+              try {
+                if ($imported.RawFormat.Guid -ne [Drawing.Imaging.ImageFormat]::Png.Guid -or $imported.Size -ne $original.Size) {
+                  throw 'JPEG imports must be saved as PNG with the original dimensions.'
+                }
+                for ($y=0; $y -lt $original.Height; $y++) {
+                  for ($x=0; $x -lt $original.Width; $x++) {
+                    if ($original.GetPixel($x,$y).ToArgb() -ne $imported.GetPixel($x,$y).ToArgb()) {
+                      throw "JPEG import changed the decoded pixel at ($x,$y)."
+                    }
+                  }
+                }
+              }
+              finally { $imported.Dispose(); $original.Dispose() }
             }
             $edited = $type.GetMethod('AddEditedImage',$flags).Invoke($history,@($entries[0],$image))
             if ($entryType.GetProperty('EditNumber',$flags).GetValue($edited) -ne 1) {
@@ -905,7 +933,8 @@ jobs:
             $export = [IO.Path]::Combine($dir,'imports.xlsx')
             $all = $type.GetMethod('Snapshot',$flags).Invoke($history,$null)
             $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static).Invoke($null,[object[]]@($export,$all))
-            if (!(Test-Path -LiteralPath $export) -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($second)) -ne $before) {
+            if (!(Test-Path -LiteralPath $export) -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($second)) -ne $before -or
+                [Convert]::ToBase64String([IO.File]::ReadAllBytes($jpeg)) -ne $jpegBefore) {
               throw 'Import, editing and export must leave the source file intact.'
             }
           }
