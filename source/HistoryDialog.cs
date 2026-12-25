@@ -9,7 +9,7 @@ namespace ScreenInk
     {
         private readonly FlowLayoutPanel actions;
 
-        protected HistoryDialog(HistoryUi theme,string caption,string heading,string message,string detail=null)
+        protected HistoryDialog(HistoryUi theme,string caption,string heading,string message,string detail=null,Control input=null)
         {
             Text=caption;
             Font=Ui.Body;
@@ -35,6 +35,12 @@ namespace ScreenInk
                 var file=AddText(body,detail,textWidth,9,theme.Modern ? Ui.Muted : SystemColors.ControlText);
                 file.Name="pendingEditsFilename";
                 height+=file.Height+file.Margin.Vertical;
+            }
+
+            if (input!=null)
+            {
+                body.Controls.Add(input);
+                height+=input.PreferredSize.Height+input.Margin.Vertical;
             }
 
             actions=new FlowLayoutPanel { Dock=DockStyle.Bottom,Height=58,FlowDirection=FlowDirection.RightToLeft,
@@ -101,6 +107,28 @@ namespace ScreenInk
                 }
                 return dialog.ShowDialog(owner);
             }
+        }
+    }
+
+    internal sealed class ExcelScaleDialog : HistoryDialog
+    {
+        private readonly NumericUpDown scale;
+        internal int Percent { get { return (int)scale.Value; } }
+
+        internal ExcelScaleDialog(HistoryUi theme)
+            : this(theme,new NumericUpDown { Minimum=1,Maximum=int.MaxValue,Value=100,Width=96,AccessibleName="出力倍率 (%)" }) { }
+
+        private ExcelScaleDialog(HistoryUi theme,NumericUpDown scale)
+            : base(theme,"Excel出力","画像の出力倍率","すべての画像に同じ倍率を適用します。100%は原寸です。",
+                input:Ui.Row(Ui.Text("倍率"),scale,Ui.Text("%")))
+        {
+            this.scale=scale;
+            var next=theme.Button("次へ",null,primary:true);
+            next.DialogResult=DialogResult.OK;
+            var cancel=theme.Button("キャンセル",null);
+            cancel.DialogResult=DialogResult.Cancel;
+            SetActions(next,cancel,next,cancel);
+            ActiveControl=scale;
         }
     }
 

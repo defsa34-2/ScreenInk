@@ -351,7 +351,7 @@ namespace ScreenInk
             browseMode=theme.Button("閲覧",SelectBrowseMode);
             penMode=new HistoryToggle(theme,false) { Text="描画",Appearance=Appearance.Button,AutoSize=true,
                 FlatStyle=theme.Modern ? FlatStyle.Flat : FlatStyle.Standard,
-                MinimumSize=new Size(49,33),TextAlign=ContentAlignment.MiddleCenter,UseVisualStyleBackColor=!theme.Modern,
+                MinimumSize=new Size(65,33),TextAlign=ContentAlignment.MiddleCenter,UseVisualStyleBackColor=!theme.Modern,
                 Name="previewPenMode",Padding=new Padding(4,1,4,1),Anchor=AnchorStyles.Left,Cursor=Cursors.Hand };
             if (theme.Modern) penMode.FlatAppearance.BorderSize=0;
             penMode.CheckedChanged+=delegate { UpdatePenToolbar(); };
@@ -709,6 +709,12 @@ namespace ScreenInk
             }
             var entries=CheckedExcelEntries();
             if (entries.Length==0) return;
+            int percent;
+            using (var scale=new ExcelScaleDialog(theme))
+            {
+                if (scale.ShowDialog(this)!=DialogResult.OK) return;
+                percent=scale.Percent;
+            }
             using (var dialog=new SaveFileDialog { Filter="Excel ブック (*.xlsx)|*.xlsx",DefaultExt="xlsx",
                 AddExtension=true,OverwritePrompt=true,
                 FileName="ScreenInk_"+DateTime.Now.ToString("yyyyMMdd_HHmmss",System.Globalization.CultureInfo.InvariantCulture)+".xlsx",
@@ -720,16 +726,16 @@ namespace ScreenInk
                     ShowError("拡張子は .xlsx を指定してください。");
                     return;
                 }
-                SaveHistoryExcel(dialog.FileName,entries);
+                SaveHistoryExcel(dialog.FileName,entries,percent);
             }
         }
 
-        private void SaveHistoryExcel(string filename,CaptureHistoryEntry[] entries)
+        private void SaveHistoryExcel(string filename,CaptureHistoryEntry[] entries,int percent)
         {
             try
             {
                 UseWaitCursor=true;
-                try { ExcelImageExport.Write(filename,entries); }
+                try { ExcelImageExport.Write(filename,entries,percent); }
                 finally { UseWaitCursor=false; }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)

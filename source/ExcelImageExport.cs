@@ -17,7 +17,7 @@ namespace ScreenInk
         private static readonly XNamespace Relationship="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         private static readonly XNamespace PackageRelationship="http://schemas.openxmlformats.org/package/2006/relationships";
         private static readonly XNamespace ContentType="http://schemas.openxmlformats.org/package/2006/content-types";
-        private const int MaxWidth=780, DefaultRowPixels=20, BlankRows=2, EmusPerPixel=9525, MaxRows=1048576;
+        private const int DefaultRowPoints=15, EmusPerPoint=12700, BlankRows=3, EmusPerPixel=9525, MaxRows=1048576;
 
         internal static CaptureHistoryEntry[] InExportOrder(CaptureHistoryEntry[] entries)
         {
@@ -27,8 +27,9 @@ namespace ScreenInk
                 .ThenBy(entry=>entry.FilePath,StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
-        internal static void Write(string destination,CaptureHistoryEntry[] entries)
+        internal static void Write(string destination,CaptureHistoryEntry[] entries,int percent)
         {
+            if (percent<1) throw new ArgumentOutOfRangeException(nameof(percent));
             if (entries.Length==0) throw new ArgumentException("出力する画像を選択してください。",nameof(entries));
 
             destination=Path.GetFullPath(destination);
@@ -37,7 +38,7 @@ namespace ScreenInk
             {
                 using (var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 using (var archive=new ZipArchive(stream,ZipArchiveMode.Create))
-                    WriteWorkbook(archive,InExportOrder(entries));
+                    WriteWorkbook(archive,InExportOrder(entries),percent);
 
                 if (File.Exists(destination)) File.Replace(temporary,destination,null);
                 else File.Move(temporary,destination);
@@ -48,7 +49,7 @@ namespace ScreenInk
             }
         }
 
-        private static void WriteWorkbook(ZipArchive archive,CaptureHistoryEntry[] entries)
+        private static void WriteWorkbook(ZipArchive archive,CaptureHistoryEntry[] entries,int percent)
         {
             var anchors=new XElement(Drawing+"wsDr",
                 new XAttribute(XNamespace.Xmlns+"xdr",Drawing),
@@ -62,14 +63,16 @@ namespace ScreenInk
                 string filename=Path.GetFileName(entry.FilePath);
                 string imagePart="image"+(index+1).ToString(CultureInfo.InvariantCulture)+".png";
                 Size size=EmbedImage(archive,entry.FilePath,imagePart);
-                int imageRows=(int)Math.Ceiling(size.Height/(double)DefaultRowPixels);
+                long width=ScaleDimension(size.Width,percent), height=ScaleDimension(size.Height,percent);
+                const int rowHeight=DefaultRowPoints*EmusPerPoint;
+                long imageRows=(height+rowHeight-1)/rowHeight;
                 if (imageRow+imageRows>MaxRows)
                     throw new IOException("選択した画像をExcelの1シートに収められませんでした。");
 
                 string id="rId"+(index+1).ToString(CultureInfo.InvariantCulture);
-                anchors.Add(ImageAnchor(index+1,id,filename,imageRow,size));
+                anchors.Add(ImageAnchor(index+1,id,filename,imageRow,width,height));
                 imageLinks.Add(Link(id,"image","../media/"+imagePart));
-                imageRow+=imageRows+BlankRows;
+                imageRow+=(int)imageRows+BlankRows;
             }
 
             WriteXml(archive,"[Content_Types].xml",new XElement(ContentType+"Types",
@@ -85,6 +88,7 @@ namespace ScreenInk
                         new XAttribute(Relationship+"id","rId1")))));
             WriteXml(archive,"xl/_rels/workbook.xml.rels",Relationships(Link("rId1","worksheet","worksheets/sheet1.xml")));
             WriteXml(archive,"xl/worksheets/sheet1.xml",new XElement(Sheet+"worksheet",
+                new XElement(Sheet+"sheetFormatPr",new XAttribute("defaultRowHeight",DefaultRowPoints)),
                 new XElement(Sheet+"sheetData"),
                 new XElement(Sheet+"drawing",new XAttribute(Relationship+"id","rId1"))));
             WriteXml(archive,"xl/worksheets/_rels/sheet1.xml.rels",Relationships(Link("rId1","drawing","../drawings/drawing1.xml")));
@@ -109,8 +113,7 @@ namespace ScreenInk
                     source.Position=0;
                     using (var output=archive.CreateEntry("xl/media/"+imagePart,CompressionLevel.NoCompression).Open())
                         source.CopyTo(output);
-                    double scale=Math.Min(1,MaxWidth/(double)width);
-                    return new Size(Math.Max(1,(int)Math.Round(width*scale)),Math.Max(1,(int)Math.Round(height*scale)));
+                    return new Size(width,height);
                 }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
@@ -120,10 +123,13 @@ namespace ScreenInk
             }
         }
 
-        private static XElement ImageAnchor(int index,string id,string filename,int row,Size size)
+        private static long ScaleDimension(int pixels,int percent)
         {
-            int width=checked(size.Width*EmusPerPixel);
-            long height=(long)size.Height*EmusPerPixel;
+            return (long)Math.Max(1,Math.Round((decimal)pixels*percent*EmusPerPixel/100));
+        }
+
+        private static XElement ImageAnchor(int index,string id,string filename,int row,long width,long height)
+        {
             return new XElement(Drawing+"oneCellAnchor",
                 new XElement(Drawing+"from",new XElement(Drawing+"col",0),new XElement(Drawing+"colOff",0),
                     new XElement(Drawing+"row",row),new XElement(Drawing+"rowOff",0)),

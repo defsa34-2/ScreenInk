@@ -966,7 +966,7 @@ jobs:
             }
             $export = [IO.Path]::Combine($dir,'imports.xlsx')
             $all = $type.GetMethod('Snapshot',$flags).Invoke($history,$null)
-            $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static).Invoke($null,[object[]]@($export,$all))
+            $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static).Invoke($null,[object[]]@($export,$all,100))
             if (!(Test-Path -LiteralPath $export) -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($second)) -ne $before -or
                 [Convert]::ToBase64String([IO.File]::ReadAllBytes($jpeg)) -ne $jpegBefore) {
               throw 'Import, editing and export must leave the source file intact.'
@@ -1231,7 +1231,7 @@ jobs:
                 [void][ScreenInkExportDialog]::PostMessage($popup,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
               })
               $timer.Start()
-              $formType.GetMethod('SaveHistoryExcel',$flags).Invoke($form,[object[]]@($filename,$selected))
+              $formType.GetMethod('SaveHistoryExcel',$flags).Invoke($form,[object[]]@($filename,$selected,75))
             }
             finally { $timer.Dispose() }
             if (!$script:exportCaption.StartsWith('Excel') -or ![IO.File]::Exists($filename)) {
@@ -1284,7 +1284,7 @@ jobs:
             }
             $sheet = [xml](ReadPart 'xl/worksheets/sheet1.xml')
             $drawing = [xml](ReadPart 'xl/drawings/drawing1.xml')
-            if ($sheet.SelectNodes("//*[local-name()='c' or local-name()='row' or local-name()='cols' or local-name()='sheetFormatPr']").Count -ne 0) {
+            if ($sheet.SelectNodes("//*[local-name()='c' or local-name()='row' or local-name()='cols']").Count -ne 0) {
               throw 'Excel must preserve default cell sizes and leave cells empty.'
             }
             $expected = @($names[1],$names[3],$names[0])
@@ -1294,10 +1294,10 @@ jobs:
               $row = [int]($anchors[$i].SelectSingleNode("*[local-name()='from']/*[local-name()='row']").InnerText)
               $extent = $anchors[$i].SelectSingleNode("*[local-name()='ext']")
               $description = $anchors[$i].SelectSingleNode(".//*[local-name()='cNvPr']")
-              if ($description.GetAttribute('name') -ne $expected[$i] -or $row -ne $i*12 -or
-                  [long]$extent.cx -ne 780*9525 -or [long]$extent.cy -ne 200*9525 -or
+              if ($description.GetAttribute('name') -ne $expected[$i] -or $row -ne $i*18 -or
+                  [long]$extent.cx -ne 1170*9525 -or [long]$extent.cy -ne 300*9525 -or
                   !$archive.GetEntry("xl/media/image$($i+1).png")) {
-                throw 'Excel must preserve capture order, image proportions, and exactly two intervening empty rows.'
+                throw 'Excel must preserve capture order, image proportions, and exactly three intervening empty rows.'
               }
             }
           }
