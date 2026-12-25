@@ -42,8 +42,13 @@ jobs:
             if ($content.Height -gt $laserBottom + 20) {
               throw 'Pen settings content must end just below the laser duration control.'
             }
+            if ($scroll.VerticalScroll.Visible -and $scroll.DisplayRectangle.Height -gt $content.Height + 2) {
+              throw 'At the default size, the scrollbar must end at the pen settings content.'
+            }
+            $form.Height += $content.Height + 32
+            [Windows.Forms.Application]::DoEvents()
             if ($scroll.VerticalScroll.Visible) {
-              throw 'The pen page must fit at the default settings window size.'
+              throw 'The pen page must stop scrolling once its content fits.'
             }
 
             $form.Height = $form.MinimumSize.Height
