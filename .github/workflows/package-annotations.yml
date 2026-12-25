@@ -869,11 +869,11 @@ jobs:
           $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Instance
           $static = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static
           $type = $assembly.GetType('ScreenInk.CaptureHistory',$true)
-          $dir = Join-Path $env:RUNNER_TEMP ('screenink-import-' + [Guid]::NewGuid().ToString('N'))
+          $dir = [IO.Path]::Combine($env:RUNNER_TEMP,('screenink-import-' + [Guid]::NewGuid().ToString('N')))
           $source = [IO.Directory]::CreateDirectory((Join-Path $dir 'Other tool captures')).FullName
           $nested = [IO.Directory]::CreateDirectory((Join-Path $source 'Nested')).FullName
-          $first = Join-Path $source '01 - capture.PNG'
-          $second = Join-Path $source '02 notes from another tool.png'
+          $first = [IO.Path]::Combine($source,'01 - capture.PNG')
+          $second = [IO.Path]::Combine($source,'02 notes from another tool.png')
           $image = [Drawing.Bitmap]::new(84,32)
           $history = $type.GetConstructors($flags)[0].Invoke([object[]]@($dir,0,[Action[string]]{param($message)}))
           try {
@@ -902,7 +902,7 @@ jobs:
             if ($entryType.GetProperty('EditNumber',$flags).GetValue($edited) -ne 1) {
               throw 'Imported PNGs must support revision numbering.'
             }
-            $export = Join-Path $dir 'imports.xlsx'
+            $export = [IO.Path]::Combine($dir,'imports.xlsx')
             $all = $type.GetMethod('Snapshot',$flags).Invoke($history,$null)
             $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static).Invoke($null,[object[]]@($export,$all))
             if (!(Test-Path -LiteralPath $export) -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($second)) -ne $before) {
