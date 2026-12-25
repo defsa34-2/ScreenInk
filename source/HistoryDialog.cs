@@ -113,16 +113,20 @@ namespace ScreenInk
     internal sealed class ExcelScaleDialog : HistoryDialog
     {
         private readonly NumericUpDown scale;
+        private readonly CheckBox optimizePng;
+        internal bool OptimizePng { get { return optimizePng.Checked; } }
         internal int Percent { get { return (int)scale.Value; } }
 
         internal ExcelScaleDialog(HistoryUi theme)
-            : this(theme,new NumericUpDown { Minimum=1,Maximum=int.MaxValue,Value=100,Width=96,AccessibleName="出力倍率 (%)" }) { }
+            : this(theme,new NumericUpDown { Minimum=1,Maximum=int.MaxValue,Value=100,Width=96,AccessibleName="出力倍率 (%)" },
+                new CheckBox { Text="PNGを可逆圧縮する",AutoSize=true,Anchor=AnchorStyles.Left }) { }
 
-        private ExcelScaleDialog(HistoryUi theme,NumericUpDown scale)
+        private ExcelScaleDialog(HistoryUi theme,NumericUpDown scale,CheckBox optimizePng)
             : base(theme,"Excel出力","画像の出力倍率","すべての画像に同じ倍率を適用します。100%は原寸です。",
-                input:Ui.Row(Ui.Text("倍率"),scale,Ui.Text("%")))
+                input:Ui.Row(Ui.Text("倍率"),scale,Ui.Text("%"),optimizePng))
         {
             this.scale=scale;
+            this.optimizePng=optimizePng;
             var next=theme.Button("次へ",null,primary:true);
             next.DialogResult=DialogResult.OK;
             var cancel=theme.Button("キャンセル",null);

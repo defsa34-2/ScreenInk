@@ -710,10 +710,12 @@ namespace ScreenInk
             var entries=CheckedExcelEntries();
             if (entries.Length==0) return;
             int percent;
+            bool optimizePng;
             using (var scale=new ExcelScaleDialog(theme))
             {
                 if (scale.ShowDialog(this)!=DialogResult.OK) return;
                 percent=scale.Percent;
+                optimizePng=scale.OptimizePng;
             }
             using (var dialog=new SaveFileDialog { Filter="Excel ブック (*.xlsx)|*.xlsx",DefaultExt="xlsx",
                 AddExtension=true,OverwritePrompt=true,
@@ -726,16 +728,16 @@ namespace ScreenInk
                     ShowError("拡張子は .xlsx を指定してください。");
                     return;
                 }
-                SaveHistoryExcel(dialog.FileName,entries,percent);
+                SaveHistoryExcel(dialog.FileName,entries,percent,optimizePng);
             }
         }
 
-        private void SaveHistoryExcel(string filename,CaptureHistoryEntry[] entries,int percent)
+        private void SaveHistoryExcel(string filename,CaptureHistoryEntry[] entries,int percent,bool optimizePng)
         {
             try
             {
                 UseWaitCursor=true;
-                try { ExcelImageExport.Write(filename,entries,percent); }
+                try { ExcelImageExport.Write(filename,entries,percent,optimizePng); }
                 finally { UseWaitCursor=false; }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)

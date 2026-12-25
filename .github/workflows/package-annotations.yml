@@ -2,7 +2,7 @@ name: Package ScreenInk for Windows
 
 on:
   push:
-    branches: [main, screenink-drawing, screenink-shortcuts, screenink-mouse-menu, screenink-shortcut-preview, screenink-capture-history, screenink-history-delete, 20261223_capture-history-management, 20261225_preview-image-drop]
+    branches: [main, screenink-drawing, screenink-shortcuts, screenink-mouse-menu, screenink-shortcut-preview, screenink-capture-history, screenink-history-delete, 20261223_capture-history-management, 20261225_preview-image-drop, 20261226_excel-png-compression]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,20 @@ jobs:
           if (!$msbuild) { throw 'MSBuild was not found.' }
           & $msbuild source\ScreenInk.csproj /t:Rebuild /p:Configuration=Release /v:minimal
           if ($LASTEXITCODE -ne 0) { throw 'ScreenInk build failed.' }
+      - name: Stage pinned Oxipng
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'oxipng.zip'
+          $package = Join-Path $env:RUNNER_TEMP 'oxipng'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/oxipng/oxipng/releases/download/v10.2.1/oxipng-10.2.1-i686-pc-windows-msvc.zip' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'cd7bd71b865d77ff1fdcd81803161276d0d62627de97f2ef7b201c6e0ff34042') {
+            throw 'Unexpected Oxipng package checksum.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $package -Force
+          $bin = Join-Path $package 'oxipng-10.2.1-i686-pc-windows-msvc'
+          Copy-Item (Join-Path $bin 'oxipng.exe') source/bin/Release
+          Copy-Item (Join-Path $bin 'LICENSE.txt') source/bin/Release/Oxipng-LICENSE.txt
       - name: Check pen settings scroll bounds
         shell: powershell
         run: |
@@ -966,7 +980,7 @@ jobs:
             }
             $export = [IO.Path]::Combine($dir,'imports.xlsx')
             $all = $type.GetMethod('Snapshot',$flags).Invoke($history,$null)
-            $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static).Invoke($null,[object[]]@($export,$all,100))
+            $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static).Invoke($null,[object[]]@($export,$all,100,$true))
             if (!(Test-Path -LiteralPath $export) -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($second)) -ne $before -or
                 [Convert]::ToBase64String([IO.File]::ReadAllBytes($jpeg)) -ne $jpegBefore) {
               throw 'Import, editing and export must leave the source file intact.'
@@ -1231,7 +1245,7 @@ jobs:
                 [void][ScreenInkExportDialog]::PostMessage($popup,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
               })
               $timer.Start()
-              $formType.GetMethod('SaveHistoryExcel',$flags).Invoke($form,[object[]]@($filename,$selected,75))
+              $formType.GetMethod('SaveHistoryExcel',$flags).Invoke($form,[object[]]@($filename,$selected,75,$true))
             }
             finally { $timer.Dispose() }
             if (!$script:exportCaption.StartsWith('Excel') -or ![IO.File]::Exists($filename)) {
@@ -1306,7 +1320,7 @@ jobs:
         shell: powershell
         run: |
           New-Item -ItemType Directory -Path outputs -Force | Out-Null
-          Copy-Item source/bin/Release/ScreenInk.exe, README.md -Destination outputs
+          Copy-Item source/bin/Release/ScreenInk.exe, source/bin/Release/oxipng.exe, source/bin/Release/Oxipng-LICENSE.txt, README.md -Destination outputs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ScreenInk-Windows
