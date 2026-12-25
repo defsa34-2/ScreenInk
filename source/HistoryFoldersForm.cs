@@ -67,11 +67,9 @@ namespace ScreenInk
             folders.Columns.Add("最終作業日",145);
             folders.Columns.Add("自動削除",90);
             folders.Columns.Add("履歴一覧への表示",128);
-            folders.SizeChanged+=delegate
-            {
-                int space=folders.ClientSize.Width-70-145-90-128-SystemInformation.VerticalScrollBarWidth;
-                folders.Columns[0].Width=Math.Max(162,space);
-            };
+            folders.SizeColumns(0,"20261225_999","99999 件","2026/12/25 23:59","対象外","追加済み");
+            int folderMinimumWidth=folders.MinimumTableWidth+layout.Padding.Horizontal+folderCard.Padding.Horizontal+Width-ClientSize.Width;
+            MinimumSize=new Size(Math.Max(MinimumSize.Width,folderMinimumWidth),MinimumSize.Height);
             folderCard.Controls.Add(folders,0,1);
 
             keep=HistoryUi.Button("対象外にする",delegate { SetSelectionProtection(true); });

@@ -111,7 +111,8 @@ namespace ScreenInk
         private bool fit;
         private bool fitWidth;
         internal double ScaleFactor { get; private set; } = 1;
-        internal bool FitsWidth { get { return fitWidth; } }
+        internal bool FitsWidth { get { return fit && fitWidth; } }
+        internal bool FitsWindow { get { return fit && !fitWidth; } }
         internal event Action ScaleChanged;
 
         internal PreviewViewport(Bitmap image)
@@ -317,9 +318,20 @@ namespace ScreenInk
                 if (index==presets.Length+1) viewport.FitWidth();
                 else if (index>0) viewport.SetScale(presets[index-1]/100d);
             };
+            var fitWindow=new HistoryToggle(false) { Text="ウィンドウに合わせる  OFF",Name="fitPreviewWindow",
+                AccessibleName="ウィンドウに合わせる",Appearance=Appearance.Button,AutoSize=true,FlatStyle=FlatStyle.Flat,
+                MinimumSize=new Size(174,33),Padding=new Padding(6,1,6,1),Anchor=AnchorStyles.Left,Cursor=Cursors.Hand };
+            fitWindow.FlatAppearance.BorderSize=0;
+            fitWindow.Click+=delegate
+            {
+                if (fitWindow.Checked) viewport.Fit();
+                else viewport.SetScale(viewport.ScaleFactor);
+            };
             viewport.ScaleChanged+=delegate
             {
                 double scale=viewport.ScaleFactor;
+                fitWindow.Checked=viewport.FitsWindow;
+                fitWindow.Text=viewport.FitsWindow ? "ウィンドウに合わせる  ON" : "ウィンドウに合わせる  OFF";
                 zoomChoice.Items[0]=(scale*100).ToString("0.#")+"%";
                 zoomChoice.SelectedIndex=0;
                 smaller.Enabled=scale>ZoomLevels[0]+0.00001;
@@ -328,7 +340,7 @@ namespace ScreenInk
             dimensions.Text=bmp==null ? "" : bmp.Width+" × "+bmp.Height+" px";
             dimensions.ForeColor=Ui.Muted;
             header=HistoryUi.Tools(HistoryUi.Group(smaller,zoomChoice,larger),
-                HistoryUi.Button("ウィンドウに合わせる",delegate { viewport.Fit(); }),dimensions);
+                fitWindow,dimensions);
             header.Padding=new Padding(10,8,8,2);
             imagePanel.Controls.Add(header,0,0);
             header.Enabled=bmp!=null;
@@ -372,8 +384,14 @@ namespace ScreenInk
             ConfigurePen(Settings.Defaults(),PenShape.Freehand);
             UpdatePenToolbar();
 
-            panes=new SplitContainer { Dock=DockStyle.Fill,Size=ClientSize,SplitterWidth=7,FixedPanel=FixedPanel.Panel1,
-                Panel1MinSize=242,Panel2MinSize=355,SplitterDistance=324,BackColor=HistoryUi.Soft };
+            Control historyPanel=BuildHistoryList();
+            int historyMinimumWidth=historyList.MinimumTableWidth+historyPanel.Padding.Horizontal;
+            const int splitterWidth=7, previewMinimumWidth=355;
+            int minimumWidth=historyMinimumWidth+previewMinimumWidth+splitterWidth+Width-ClientSize.Width;
+            MinimumSize=new Size(Math.Max(MinimumSize.Width,minimumWidth),MinimumSize.Height);
+            panes=new SplitContainer { Dock=DockStyle.Fill,Size=ClientSize,SplitterWidth=splitterWidth,FixedPanel=FixedPanel.Panel1,
+                Panel1MinSize=historyMinimumWidth,Panel2MinSize=previewMinimumWidth,
+                SplitterDistance=Math.Max(360,historyMinimumWidth),BackColor=HistoryUi.Soft };
             panes.Panel1.BackColor=HistoryUi.Surface;
             panes.Panel2.BackColor=HistoryUi.Surface;
             panes.Paint+=(sender,e)=>
@@ -381,7 +399,7 @@ namespace ScreenInk
                 Rectangle grip=panes.SplitterRectangle;
                 HistoryUi.FillRound(e.Graphics,new Rectangle(grip.Left+(grip.Width-3)/2,grip.Top+grip.Height/2-14,3,28),1,Ui.Border);
             };
-            panes.Panel1.Controls.Add(BuildHistoryList());
+            panes.Panel1.Controls.Add(historyPanel);
             panes.Panel2.Controls.Add(imagePanel);
             imagePanel.Controls.Add(viewport,0,2);
             layout.Controls.Add(panes,0,0);
@@ -516,6 +534,7 @@ namespace ScreenInk
             historyList.Columns.Add("撮影日時",106);
             historyList.Columns.Add("画像サイズ",85);
             historyList.Columns.Add("版",38);
+            historyList.SizeColumns(2,"☑ 選択","12/25 23:59:59","99999 × 99999","999");
             historyList.ExportCheckToggled+=ToggleExcelCheck;
             historyList.RetrieveVirtualItem+=(sender,e)=>
             {

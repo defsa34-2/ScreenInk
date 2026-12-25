@@ -376,7 +376,19 @@ jobs:
             }
             $viewport = $formType.GetField('viewport', $flags).GetValue($preview)
             $viewportType = $viewport.GetType().BaseType
+            $fit = $preview.Controls.Find('fitPreviewWindow', $true)[0]
+            $scaleProperty = $viewportType.GetProperty('ScaleFactor', $flags)
+            $fitClick = [Windows.Forms.CheckBox].GetMethod('OnClick', $flags)
+            if (!$fit.Checked -or !$fit.Text.EndsWith('ON')) { throw 'Window fit should start on.' }
+            $automaticScale = $scaleProperty.GetValue($viewport)
+            $fitClick.Invoke($fit,@([EventArgs]::Empty))
+            if ($fit.Checked -or !$fit.Text.EndsWith('OFF') -or $scaleProperty.GetValue($viewport) -ne $automaticScale) {
+              throw 'Turning off window fit must hold the current scale.'
+            }
+            $fitClick.Invoke($fit,@([EventArgs]::Empty))
+            if (!$fit.Checked -or !$fit.Text.EndsWith('ON')) { throw 'Window fit should toggle on again.' }
             $viewportType.GetMethod('SetScale', $flags).Invoke($viewport, @([double]2.0))
+            if ($fit.Checked) { throw 'Manual zoom must turn off window fit.' }
             if (!$formType.GetMethod('SelectHistoryEntry', $flags).Invoke($preview, @($second))) {
               throw 'The preview could not load a retained capture.'
             }
@@ -520,6 +532,15 @@ jobs:
               if ($folderList.Height -lt $initialListHeight + 55) {
                 throw 'Extra dialog height must go to the folder list.'
               }
+              $autoDelete = $foldersWindow.Controls.Find('historyAutoDelete', $true)[0]
+              $labelWidth = [Windows.Forms.TextRenderer]::MeasureText($autoDelete.Text,$autoDelete.Font).Width
+              if ($autoDelete.Width -lt $labelWidth + 44 * $autoDelete.DeviceDpi / 96) {
+                throw 'The automatic deletion switch must leave room for its complete label.'
+              }
+              $foldersWindow.Width = $foldersWindow.MinimumSize.Width
+              [Windows.Forms.Application]::DoEvents()
+              $totalWidth = ($folderList.Columns | Measure-Object -Property Width -Sum).Sum
+              if ($totalWidth -gt $folderList.Width) { throw 'The folder columns must stay visible at minimum window width.' }
               $retentionInput = $foldersWindow.Controls.Find('historyRetentionDays', $true)[0]
               $retentionInput.Value = 30
               $foldersWindow.Controls.Find('historyAutoDelete', $true)[0].Checked = $true
@@ -807,6 +828,12 @@ jobs:
             $form.Show()
             [Windows.Forms.Application]::DoEvents()
             $list = $formType.GetField('historyList', $flags).GetValue($form)
+            $form.Width = $form.MinimumSize.Width
+            [Windows.Forms.Application]::DoEvents()
+            $totalWidth = ($list.Columns | Measure-Object -Property Width -Sum).Sum
+            if ($totalWidth -gt $list.Width) { throw 'The preview columns must stay visible at minimum window width.' }
+            $form.ClientSize = [Drawing.Size]::new(900,720)
+            [Windows.Forms.Application]::DoEvents()
             $button = $form.Controls.Find('exportHistoryToExcel', $true)[0]
             $close = $form.Controls.Find('closePreview', $true)[0]
             $footerActionTop = $button.PointToScreen([Drawing.Point]::Empty).Y

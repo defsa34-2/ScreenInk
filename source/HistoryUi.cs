@@ -117,8 +117,17 @@ namespace ScreenInk
         {
             this.isSwitch=isSwitch;
             SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer,true);
-            if (isSwitch) Padding=new Padding(26,0,0,0);
         }
+
+        public override Size GetPreferredSize(Size proposedSize)
+        {
+            if (!isSwitch || SystemInformation.HighContrast) return base.GetPreferredSize(proposedSize);
+            Size label=TextRenderer.MeasureText(Text,Font,Size.Empty,HistoryUi.TextFlags);
+            return new Size(Math.Max(MinimumSize.Width,label.Width+SwitchLabelOffset+4),
+                Math.Max(MinimumSize.Height,Math.Max(label.Height,DeviceDpi*20/96)+4));
+        }
+
+        private int SwitchLabelOffset { get { return (36+8)*DeviceDpi/96; } }
 
         protected override void OnCheckedChanged(EventArgs e)
         {
@@ -140,7 +149,7 @@ namespace ScreenInk
                 HistoryUi.FillRound(e.Graphics,track,h/2,Checked ? Ui.Teal : Color.FromArgb(156,178,173));
                 int dot=h-6;
                 HistoryUi.FillRound(e.Graphics,new Rectangle(Checked ? track.Right-dot-3 : track.Left+3,track.Top+3,dot,dot),dot/2,Color.White);
-                face=Rectangle.FromLTRB(track.Right+8,face.Top,face.Right,face.Bottom);
+                face=Rectangle.FromLTRB(face.Left+SwitchLabelOffset,face.Top,face.Right,face.Bottom);
             }
             else HistoryUi.FillRound(e.Graphics,face,Math.Max(4,DeviceDpi*7/96),background,Checked ? Ui.Teal : Ui.Border);
             TextRenderer.DrawText(e.Graphics,Text,Font,face,foreground,HistoryUi.TextFlags|
@@ -168,6 +177,8 @@ namespace ScreenInk
     {
         private readonly ImageList rowSpacing=new ImageList();
         private readonly bool folderTable;
+        private int[] minimumColumnWidths=Array.Empty<int>();
+        private int fillColumn=-1;
 
         protected HistoryTable() : this(false) { }
 
@@ -177,11 +188,61 @@ namespace ScreenInk
             BorderStyle=BorderStyle.None;
             BackColor=Color.White;
             ForeColor=Ui.Navy;
-            Font=HistoryUi.Small;
+            Font=Ui.Body;
             DoubleBuffered=true;
             OwnerDraw=!SystemInformation.HighContrast;
-            rowSpacing.ImageSize=new Size(1,Math.Max(20,DeviceDpi*(folderTable ? 30 : 27)/96));
+            rowSpacing.ImageSize=new Size(1,Math.Max(20,DeviceDpi*(folderTable ? 32 : 30)/96));
             SmallImageList=rowSpacing;
+        }
+
+        internal int MinimumTableWidth
+        {
+            get
+            {
+                int width=SystemInformation.VerticalScrollBarWidth;
+                foreach (int column in minimumColumnWidths) width+=column;
+                return width;
+            }
+        }
+
+        internal void SizeColumns(int expandableColumn,params string[] samples)
+        {
+            fillColumn=expandableColumn;
+            minimumColumnWidths=new int[Columns.Count];
+            for (int i=0;i<Columns.Count;i++)
+            {
+                int textWidth=Math.Max(TextRenderer.MeasureText(Columns[i].Text,Font).Width,
+                    TextRenderer.MeasureText(samples[i],Font).Width);
+                minimumColumnWidths[i]=Math.Max(Columns[i].Width,textWidth+Math.Max(22,DeviceDpi*22/96));
+                Columns[i].Width=minimumColumnWidths[i];
+            }
+            ResizeFillColumn();
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            ResizeFillColumn();
+        }
+
+        protected override void OnColumnWidthChanging(ColumnWidthChangingEventArgs e)
+        {
+            if (e.ColumnIndex<minimumColumnWidths.Length && e.NewWidth<minimumColumnWidths[e.ColumnIndex])
+            {
+                e.Cancel=true;
+                e.NewWidth=minimumColumnWidths[e.ColumnIndex];
+            }
+            base.OnColumnWidthChanging(e);
+        }
+
+        private void ResizeFillColumn()
+        {
+            if (fillColumn<0) return;
+            int available=Width-SystemInformation.VerticalScrollBarWidth;
+            for (int i=0;i<Columns.Count;i++)
+                if (i!=fillColumn) available-=Columns[i].Width;
+            int width=Math.Max(minimumColumnWidths[fillColumn],available);
+            if (Columns[fillColumn].Width!=width) Columns[fillColumn].Width=width;
         }
 
         protected override void OnDrawColumnHeader(DrawListViewColumnHeaderEventArgs e)
