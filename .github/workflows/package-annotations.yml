@@ -810,17 +810,21 @@ jobs:
             }
             $script:editChoice = [Windows.Forms.DialogResult]::Yes
             $script:editDialogValid = $false
+            $script:editDialogCount = 0
             $timer = [Windows.Forms.Timer]::new()
             $timer.Interval = 100
             $timer.add_Tick({
               foreach ($form in [Windows.Forms.Application]::OpenForms) {
                 if ($form.GetType().Name -eq 'PendingPreviewEditsDialog') {
+                  $script:editDialogCount++
                   $saveChoice = $form.Controls.Find('savePendingEdits',$true)[0]
                   $discardChoice = $form.Controls.Find('discardPendingEdits',$true)[0]
                   $cancelChoice = $form.Controls.Find('cancelPendingEdits',$true)[0]
                   $filenameLabel = $form.Controls.Find('pendingEditsFilename',$true)[0]
                   $script:editDialogValid = $saveChoice.FlatStyle -eq 'Flat' -and
                     $form.AcceptButton -eq $cancelChoice -and $form.CancelButton -eq $cancelChoice -and
+                    $saveChoice.Left -lt $discardChoice.Left -and $discardChoice.Left -lt $cancelChoice.Left -and
+                    $cancelChoice.GetType().GetProperty('AlwaysShowFocus',$flags).GetValue($cancelChoice) -and
                     $filenameLabel.Text.EndsWith('.png') -and
                     $cancelChoice.Parent.BackColor.ToArgb() -eq $preview.Controls.Find('historyPanel',$true)[0].BackColor.ToArgb()
                   switch ($script:editChoice) {
@@ -843,8 +847,20 @@ jobs:
               }
               & $draw 20 30 60 30
               $script:editChoice = [Windows.Forms.DialogResult]::Cancel
+              $script:editDialogCount = 0
+              $list.Items[1].Selected = $true
+              [Windows.Forms.ListView].GetMethod('OnSelectedIndexChanged',$flags).Invoke($list,@([EventArgs]::Empty))
+              [Windows.Forms.Application]::DoEvents()
+              if ($script:editDialogCount -ne 1 -or $list.SelectedIndices[0] -ne 0 -or
+                  ![object]::ReferenceEquals($current.GetValue($preview),$entry) -or !$hasEdits.GetValue($view)) {
+                throw 'Cancel must handle duplicate selection notifications once and restore the edited image.'
+              }
+              $script:editDialogCount = 0
               $preview.Close()
-              if (!$preview.Visible -or !$hasEdits.GetValue($view)) { throw 'Cancel did not keep the unsaved preview.' }
+              [Windows.Forms.Application]::DoEvents()
+              if ($script:editDialogCount -ne 1 -or !$preview.Visible -or !$hasEdits.GetValue($view)) {
+                throw 'Cancel must stop closing after one prompt and keep the unsaved preview.'
+              }
               $script:editChoice = [Windows.Forms.DialogResult]::No
               $preview.Close()
               if (!$preview.IsDisposed -or $snapshot.Invoke($history, $null).Count -ne 3) {
@@ -1131,6 +1147,29 @@ jobs:
                 ![object]::ReferenceEquals($viewed,$formType.GetField('currentEntry',$flags).GetValue($form))) {
               throw 'Checking an image must keep the viewed image and export only the checked rows.'
             }
+            $script:deleteChoicesValid = $false
+            $timer = [Windows.Forms.Timer]::new()
+            try {
+              $timer.Interval = 75
+              $timer.add_Tick({
+                foreach ($dialog in [Windows.Forms.Application]::OpenForms) {
+                  if ($dialog.GetType().Name -ne 'HistoryDialog') { continue }
+                  $no = $dialog.AcceptButton
+                  $yes = $no.Parent.Controls | Where-Object { $_.DialogResult -eq 'Yes' }
+                  $script:deleteChoicesValid = $no.DialogResult -eq 'No' -and $yes.Left -lt $no.Left -and
+                    $no.GetType().GetProperty('AlwaysShowFocus',$flags).GetValue($no)
+                  $no.PerformClick()
+                  break
+                }
+              })
+              $timer.Start()
+              $formType.GetMethod('DeleteCheckedImages',$flags).Invoke($form,@($null,[EventArgs]::Empty))
+            }
+            finally { $timer.Dispose() }
+            if (!$script:deleteChoicesValid -or $list.VirtualListSize -ne 4 -or $getChecked.Invoke($form,$null).Count -ne 3) {
+              throw 'Delete confirmation must put Yes first, highlight No by default, and cancel without deleting images.'
+            }
+
             function Test-HistoryRowPaint($table, [int]$index, [bool]$expectedSelected) {
               $table.EnsureVisible($index)
               $bounds = $table.GetItemRect($index)

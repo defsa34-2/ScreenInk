@@ -278,7 +278,7 @@ namespace ScreenInk
         private readonly FlowLayoutPanel penToolbar;
         private readonly ComboBox shapeChoice,colorChoice,widthChoice;
         private Settings penSettings;
-        private bool synchronizingHistory;
+        private bool synchronizingHistory,historySelectionQueued,resolvingEdits;
         private static readonly double[] ZoomLevels={.01,.02,.05,.1,.125,.25,.33,.5,.67,.75,1,1.25,1.5,2,3,4,6,8,12,16,24,32};
         private readonly Label status;
         private readonly FlowLayoutPanel header;
@@ -559,12 +559,7 @@ namespace ScreenInk
                 e.Item.ToolTipText=entry.FilePath;
             };
             historyList.VirtualListSize=historyEntries.Count;
-            historyList.SelectedIndexChanged+=delegate
-            {
-                if (synchronizingHistory || historyList.SelectedIndices.Count==0) return;
-                int index=historyList.SelectedIndices[0];
-                if (index<historyEntries.Count) SelectHistoryIndex(index);
-            };
+            historyList.SelectedIndexChanged+=OnHistorySelectionChanged;
             historyList.MouseClick+=(sender,args)=>
             {
                 var item=historyList.GetItemAt(args.X,args.Y);
@@ -893,6 +888,29 @@ namespace ScreenInk
                 checkedForExcel.IntersectWith(historyEntries.ConvertAll(entry=>entry.FilePath));
         }
 
+        private void OnHistorySelectionChanged(object sender,EventArgs e)
+        {
+            if (synchronizingHistory || resolvingEdits || historySelectionQueued || historyList.SelectedIndices.Count==0) return;
+            int index=historyList.SelectedIndices[0];
+            if (index>=historyEntries.Count) return;
+            if (!viewport.HasEdits)
+            {
+                SelectHistoryIndex(index);
+                return;
+            }
+
+            // Opening a modal dialog inside the native ListView notification can replay the
+            // same selection when it returns. Wait for the whole selection change to finish.
+            historySelectionQueued=true;
+            BeginInvoke(new Action(delegate
+            {
+                historySelectionQueued=false;
+                if (IsDisposed || resolvingEdits || historyList.SelectedIndices.Count==0) return;
+                int selected=historyList.SelectedIndices[0];
+                if (selected<historyEntries.Count) SelectHistoryIndex(selected);
+            }));
+        }
+
         private void SelectHistoryIndex(int index)
         {
             var selected=historyEntries[index];
@@ -957,15 +975,21 @@ namespace ScreenInk
         private bool ResolveEdits()
         {
             if (!viewport.HasEdits) return true;
-            using (var dialog=new PendingPreviewEditsDialog(theme,currentEntry?.FilePath))
+            if (resolvingEdits) return false;
+            resolvingEdits=true;
+            try
             {
-                switch (dialog.ShowDialog(this))
+                using (var dialog=new PendingPreviewEditsDialog(theme,currentEntry?.FilePath))
                 {
-                    case DialogResult.Yes: return SaveEdits();
-                    case DialogResult.No: viewport.ClearEdits(); return true;
-                    default: return false;
+                    switch (dialog.ShowDialog(this))
+                    {
+                        case DialogResult.Yes: return SaveEdits();
+                        case DialogResult.No: viewport.ClearEdits(); return true;
+                        default: return false;
+                    }
                 }
             }
+            finally { resolvingEdits=false; }
         }
 
         private void DeleteSelectedImage(object sender,EventArgs e)

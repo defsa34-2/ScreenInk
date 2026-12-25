@@ -58,7 +58,13 @@ namespace ScreenInk
 
         protected void SetActions(Button defaultButton,Button cancelButton,params Button[] buttons)
         {
-            actions.Controls.AddRange(buttons);
+            // The flow is right-aligned, but tab order and the visible order run left to right.
+            for (int i=buttons.Length-1;i>=0;i--)
+            {
+                buttons[i].TabIndex=i;
+                HistoryUi.ShowDialogFocus(buttons[i]);
+                actions.Controls.Add(buttons[i]);
+            }
             AcceptButton=defaultButton;
             CancelButton=cancelButton;
             ActiveControl=defaultButton;
@@ -81,7 +87,7 @@ namespace ScreenInk
             {
                 if (buttons==MessageBoxButtons.YesNo)
                 {
-                    var yes=theme.Button("はい",null,primary:true);
+                    var yes=theme.Button("はい",null,danger:true);
                     yes.DialogResult=DialogResult.Yes;
                     var no=theme.Button("いいえ",null);
                     no.DialogResult=DialogResult.No;
@@ -106,7 +112,7 @@ namespace ScreenInk
                 "「変更を破棄」で、今回の描画を取り消します。",
                 "編集中の画像  "+Path.GetFileName(filename))
         {
-            var save=theme.Button("履歴に保存",null,primary:true);
+            var save=theme.Button("履歴に保存",null);
             save.Name="savePendingEdits";
             save.DialogResult=DialogResult.Yes;
             var discard=theme.Button("変更を破棄",null,danger:true);

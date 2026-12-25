@@ -110,6 +110,7 @@ namespace ScreenInk
             private readonly HistoryUi theme;
             private readonly bool primary,danger;
             private bool hovered,pressed,active;
+            internal bool AlwaysShowFocus { get; set; }
 
             internal HistoryButton(HistoryUi theme,bool primary,bool danger)
             {
@@ -124,6 +125,8 @@ namespace ScreenInk
                 if (!theme.Modern) Text=value ? "✓ 閲覧" : "閲覧";
                 Invalidate();
             }
+            protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+            protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
             protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hovered=true; Invalidate(); }
             protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovered=pressed=false; Invalidate(); }
             protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); pressed=e.Button==MouseButtons.Left; Invalidate(); }
@@ -139,10 +142,20 @@ namespace ScreenInk
                 Color foreground=!Enabled ? Ui.Muted : primary ? Color.White : danger ? Danger : active ? theme.Accent : Ui.Navy;
                 Color border=Enabled && (primary || active) ? theme.Accent : Enabled && danger ? Color.FromArgb(235,209,209) : theme.Border;
                 FillRound(e.Graphics,face,Math.Max(4,DeviceDpi*7/96),background,border);
+                if (Focused && AlwaysShowFocus)
+                {
+                    var ring=Rectangle.Inflate(face,-2,-2);
+                    FillRound(e.Graphics,ring,Math.Max(3,DeviceDpi*5/96),background,primary ? Color.White : theme.Accent);
+                }
                 TextRenderer.DrawText(e.Graphics,Text,Font,Rectangle.Inflate(face,-4,0),foreground,TextFlags|TextFormatFlags.HorizontalCenter);
-                if (Focused && ShowFocusCues)
+                if (Focused && !AlwaysShowFocus && ShowFocusCues)
                     ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(face,-4,-4),foreground,background);
             }
+        }
+
+        internal static void ShowDialogFocus(Button button)
+        {
+            ((HistoryButton)button).AlwaysShowFocus=true;
         }
 
         internal static void SelectMode(Button button,bool active)
