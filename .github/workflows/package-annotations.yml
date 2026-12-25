@@ -1161,29 +1161,23 @@ jobs:
               [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
           }
           '@
-            function Invoke-WithResultDialog([scriptblock]$action) {
-              $script:resultCaption = ''
-              $timer = [Windows.Forms.Timer]::new()
-              try {
-                $timer.Interval = 75
-                $timer.add_Tick({
-                  $popup = [ScreenInkExportDialog]::GetLastActivePopup($form.Handle)
-                  if ($popup -eq [IntPtr]::Zero -or $popup -eq $form.Handle) { return }
-                  $title = [Text.StringBuilder]::new(256)
-                  [void][ScreenInkExportDialog]::GetWindowText($popup,$title,$title.Capacity)
-                  $script:resultCaption = $title.ToString()
-                  [void][ScreenInkExportDialog]::PostMessage($popup,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
-                })
-                $timer.Start()
-                & $action
-              }
-              finally { $timer.Dispose() }
-              $script:resultCaption
-            }
-            $exportCaption = Invoke-WithResultDialog {
+            $script:exportCaption = ''
+            $timer = [Windows.Forms.Timer]::new()
+            try {
+              $timer.Interval = 75
+              $timer.add_Tick({
+                $popup = [ScreenInkExportDialog]::GetLastActivePopup($form.Handle)
+                if ($popup -eq [IntPtr]::Zero -or $popup -eq $form.Handle) { return }
+                $title = [Text.StringBuilder]::new(256)
+                [void][ScreenInkExportDialog]::GetWindowText($popup,$title,$title.Capacity)
+                $script:exportCaption = $title.ToString()
+                [void][ScreenInkExportDialog]::PostMessage($popup,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
+              })
+              $timer.Start()
               $formType.GetMethod('SaveHistoryExcel',$flags).Invoke($form,[object[]]@($filename,$selected))
             }
-            if (!$exportCaption.StartsWith('Excel') -or ![IO.File]::Exists($filename)) {
+            finally { $timer.Dispose() }
+            if (!$script:exportCaption.StartsWith('Excel') -or ![IO.File]::Exists($filename)) {
               throw 'Successful Excel export must save the workbook and show a completion dialog.'
             }
             $copyDir = [IO.Directory]::CreateDirectory([IO.Path]::Combine($dir, 'copies')).FullName
@@ -1202,11 +1196,22 @@ jobs:
             [IO.File]::Copy([IO.Directory]::GetFiles($copyDir,'*.png')[0],$dropFile)
             $data.SetData([Windows.Forms.DataFormats]::FileDrop,$false,[string[]]@($dropFile,$copyDir))
             $beforeDrop = $list.VirtualListSize
-            $dropCaption = Invoke-WithResultDialog {
+            $script:dropDialogSeen = $false
+            $timer = [Windows.Forms.Timer]::new()
+            try {
+              $timer.Interval = 75
+              $timer.add_Tick({
+                $popup = [ScreenInkExportDialog]::GetLastActivePopup($form.Handle)
+                if ($popup -eq [IntPtr]::Zero -or $popup -eq $form.Handle) { return }
+                $script:dropDialogSeen = $true
+                [void][ScreenInkExportDialog]::PostMessage($popup,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
+              })
+              $timer.Start()
               [Windows.Forms.Control].GetMethod('OnDragDrop',$flags).Invoke($list,@($drag))
               [Windows.Forms.Application]::DoEvents()
             }
-            if ([string]::IsNullOrEmpty($dropCaption) -or $list.VirtualListSize -ne $beforeDrop + 7 -or
+            finally { $timer.Dispose() }
+            if (!$script:dropDialogSeen -or $list.VirtualListSize -ne $beforeDrop + 7 -or
                 $getChecked.Invoke($form,$null).Count -ne 3 -or ![IO.File]::Exists($dropFile)) {
               throw 'A mixed drop must import the file and folder images, show a result and preserve the source and checked rows.'
             }
