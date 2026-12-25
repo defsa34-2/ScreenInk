@@ -113,20 +113,36 @@ namespace ScreenInk
     internal sealed class ExcelScaleDialog : HistoryDialog
     {
         private readonly NumericUpDown scale;
-        private readonly CheckBox optimizePng;
-        internal bool OptimizePng { get { return optimizePng.Checked; } }
+        private readonly ComboBox compression;
+        private readonly CheckBox resize;
+        internal int CompressionLevel { get { return compression.SelectedIndex==2 ? 4 : compression.SelectedIndex==1 ? 2 : 0; } }
+        internal bool ResizeImages { get { return resize.Checked && Percent<100; } }
         internal int Percent { get { return (int)scale.Value; } }
 
         internal ExcelScaleDialog(HistoryUi theme)
             : this(theme,new NumericUpDown { Minimum=1,Maximum=int.MaxValue,Value=100,Width=96,AccessibleName="出力倍率 (%)" },
-                new CheckBox { Text="PNGを可逆圧縮する",AutoSize=true,Anchor=AnchorStyles.Left }) { }
+                new ComboBox { Width=146,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="PNGの可逆圧縮" },
+                new CheckBox { Text="貼り付け倍率に合わせて画像も縮小する",AutoSize=true,Anchor=AnchorStyles.Left }) { }
 
-        private ExcelScaleDialog(HistoryUi theme,NumericUpDown scale,CheckBox optimizePng)
+        private static Control ExportOptions(NumericUpDown scale,ComboBox compression,CheckBox resize)
+        {
+            var options=new FlowLayoutPanel { FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoSize=true };
+            options.Controls.Add(Ui.Row(Ui.Text("倍率"),scale,Ui.Text("%"),Ui.Text("PNG圧縮"),compression));
+            options.Controls.Add(resize);
+            return options;
+        }
+
+        private ExcelScaleDialog(HistoryUi theme,NumericUpDown scale,ComboBox compression,CheckBox resize)
             : base(theme,"Excel出力","画像の出力倍率","すべての画像に同じ倍率を適用します。100%は原寸です。",
-                input:Ui.Row(Ui.Text("倍率"),scale,Ui.Text("%"),optimizePng))
+                input:ExportOptions(scale,compression,resize))
         {
             this.scale=scale;
-            this.optimizePng=optimizePng;
+            this.compression=compression;
+            this.resize=resize;
+            compression.Items.AddRange(new object[] { "なし","標準 (-o 2)","強め (-o 4)" });
+            compression.SelectedIndex=0;
+            resize.Enabled=scale.Value<100;
+            scale.ValueChanged+=delegate { resize.Enabled=scale.Value<100; };
             var next=theme.Button("次へ",null,primary:true);
             next.DialogResult=DialogResult.OK;
             var cancel=theme.Button("キャンセル",null);

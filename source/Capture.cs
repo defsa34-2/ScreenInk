@@ -710,12 +710,14 @@ namespace ScreenInk
             var entries=CheckedExcelEntries();
             if (entries.Length==0) return;
             int percent;
-            bool optimizePng;
+            int compressionLevel;
+            bool resizeImages;
             using (var scale=new ExcelScaleDialog(theme))
             {
                 if (scale.ShowDialog(this)!=DialogResult.OK) return;
                 percent=scale.Percent;
-                optimizePng=scale.OptimizePng;
+                compressionLevel=scale.CompressionLevel;
+                resizeImages=scale.ResizeImages;
             }
             using (var dialog=new SaveFileDialog { Filter="Excel ブック (*.xlsx)|*.xlsx",DefaultExt="xlsx",
                 AddExtension=true,OverwritePrompt=true,
@@ -728,17 +730,22 @@ namespace ScreenInk
                     ShowError("拡張子は .xlsx を指定してください。");
                     return;
                 }
-                SaveHistoryExcel(dialog.FileName,entries,percent,optimizePng);
+                SaveHistoryExcel(dialog.FileName,entries,percent,compressionLevel,resizeImages);
             }
         }
 
-        private void SaveHistoryExcel(string filename,CaptureHistoryEntry[] entries,int percent,bool optimizePng)
+        private void SaveHistoryExcel(string filename,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages)
         {
             try
             {
+                IntPtr previousCursor=Native.SetCursor(Cursors.WaitCursor.Handle);
                 UseWaitCursor=true;
-                try { ExcelImageExport.Write(filename,entries,percent,optimizePng); }
-                finally { UseWaitCursor=false; }
+                try { ExcelImageExport.Write(filename,entries,percent,compressionLevel,resizeImages); }
+                finally
+                {
+                    UseWaitCursor=false;
+                    Native.SetCursor(previousCursor==IntPtr.Zero ? Cursors.Default.Handle : previousCursor);
+                }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {

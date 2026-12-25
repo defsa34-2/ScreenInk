@@ -980,7 +980,7 @@ jobs:
             }
             $export = [IO.Path]::Combine($dir,'imports.xlsx')
             $all = $type.GetMethod('Snapshot',$flags).Invoke($history,$null)
-            $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static).Invoke($null,[object[]]@($export,$all,100,$true))
+            $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static).Invoke($null,[object[]]@($export,$all,100,2,$false))
             if (!(Test-Path -LiteralPath $export) -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($second)) -ne $before -or
                 [Convert]::ToBase64String([IO.File]::ReadAllBytes($jpeg)) -ne $jpegBefore) {
               throw 'Import, editing and export must leave the source file intact.'
@@ -1245,7 +1245,7 @@ jobs:
                 [void][ScreenInkExportDialog]::PostMessage($popup,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
               })
               $timer.Start()
-              $formType.GetMethod('SaveHistoryExcel',$flags).Invoke($form,[object[]]@($filename,$selected,75,$true))
+              $formType.GetMethod('SaveHistoryExcel',$flags).Invoke($form,[object[]]@($filename,$selected,75,4,$true))
             }
             finally { $timer.Dispose() }
             if (!$script:exportCaption.StartsWith('Excel') -or ![IO.File]::Exists($filename)) {
@@ -1301,6 +1301,17 @@ jobs:
             if ($sheet.SelectNodes("//*[local-name()='c' or local-name()='row' or local-name()='cols']").Count -ne 0) {
               throw 'Excel must preserve default cell sizes and leave cells empty.'
             }
+            $media = $archive.GetEntry('xl/media/image1.png').Open()
+            try {
+              $embedded = [Drawing.Bitmap]::new($media)
+              try {
+                if ($embedded.Width -ne 1170 -or $embedded.Height -ne 300) {
+                  throw 'Resize must change the embedded pixels to match the selected scale.'
+                }
+              }
+              finally { $embedded.Dispose() }
+            }
+            finally { $media.Dispose() }
             $expected = @($names[1],$names[3],$names[0])
             $anchors = $drawing.SelectNodes("//*[local-name()='oneCellAnchor']")
             if ($anchors.Count -ne 3) { throw 'Missing embedded pictures.' }
