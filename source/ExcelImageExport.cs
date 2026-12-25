@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -28,7 +29,7 @@ namespace ScreenInk
                 .ThenBy(entry=>entry.FilePath,StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
-        internal static void Write(string destination,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages)
+        internal static void Write(string destination,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages,bool jpeg)
         {
             if (compressionLevel!=0 && compressionLevel!=2 && compressionLevel!=4)
                 throw new ArgumentOutOfRangeException(nameof(compressionLevel));
@@ -41,7 +42,7 @@ namespace ScreenInk
             {
                 using (var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 using (var archive=new ZipArchive(stream,ZipArchiveMode.Create))
-                    WriteWorkbook(archive,InExportOrder(entries),percent,compressionLevel,resizeImages);
+                    WriteWorkbook(archive,InExportOrder(entries),percent,compressionLevel,resizeImages,jpeg);
 
                 if (File.Exists(destination)) File.Replace(temporary,destination,null);
                 else File.Move(temporary,destination);
@@ -52,20 +53,21 @@ namespace ScreenInk
             }
         }
 
-        private static void WriteWorkbook(ZipArchive archive,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages)
+        private static void WriteWorkbook(ZipArchive archive,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages,bool jpeg)
         {
             var anchors=new XElement(Drawing+"wsDr",
                 new XAttribute(XNamespace.Xmlns+"xdr",Drawing),
                 new XAttribute(XNamespace.Xmlns+"a",DrawingMain),
                 new XAttribute(XNamespace.Xmlns+"r",Relationship));
             var imageLinks=Relationships();
+            string extension=jpeg ? "jpg" : "png";
             int imageRow=0;
             for (int index=0;index<entries.Length;index++)
             {
                 var entry=entries[index];
                 string filename=Path.GetFileName(entry.FilePath);
-                string imagePart="image"+(index+1).ToString(CultureInfo.InvariantCulture)+".png";
-                Size size=EmbedImage(archive,entry.FilePath,imagePart,percent,compressionLevel,resizeImages);
+                string imagePart="image"+(index+1).ToString(CultureInfo.InvariantCulture)+"."+extension;
+                Size size=EmbedImage(archive,entry.FilePath,imagePart,percent,compressionLevel,resizeImages,jpeg);
                 long width=ScaleDimension(size.Width,percent), height=ScaleDimension(size.Height,percent);
                 const int rowHeight=DefaultRowPoints*EmusPerPoint;
                 long imageRows=(height+rowHeight-1)/rowHeight;
@@ -80,7 +82,7 @@ namespace ScreenInk
 
             WriteXml(archive,"[Content_Types].xml",new XElement(ContentType+"Types",
                 DefaultType("rels","application/vnd.openxmlformats-package.relationships+xml"),
-                DefaultType("xml","application/xml"),DefaultType("png","image/png"),
+                DefaultType("xml","application/xml"),DefaultType(extension,jpeg ? "image/jpeg" : "image/png"),
                 OverrideType("/xl/workbook.xml","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"),
                 OverrideType("/xl/worksheets/sheet1.xml","application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"),
                 OverrideType("/xl/drawings/drawing1.xml","application/vnd.openxmlformats-officedocument.drawing+xml")));
@@ -99,7 +101,7 @@ namespace ScreenInk
             WriteXml(archive,"xl/drawings/_rels/drawing1.xml.rels",imageLinks);
         }
 
-        private static Size EmbedImage(ZipArchive archive,string path,string imagePart,int percent,int compressionLevel,bool resizeImages)
+        private static Size EmbedImage(ZipArchive archive,string path,string imagePart,int percent,int compressionLevel,bool resizeImages,bool jpeg)
         {
             try
             {
@@ -111,7 +113,9 @@ namespace ScreenInk
                             throw new IOException("PNG形式の画像ではありません。");
                         using (var output=archive.CreateEntry("xl/media/"+imagePart,CompressionLevel.NoCompression).Open())
                         {
-                            if (resizeImages && percent<100)
+                            if (jpeg)
+                                EmbedJpeg(image,resizeImages && percent<100 ? percent : 100,output);
+                            else if (resizeImages && percent<100)
                                 EmbedResizedImage(image,percent,compressionLevel,output);
                             else
                             {
@@ -127,6 +131,33 @@ namespace ScreenInk
                 ex is ArgumentException || ex is OutOfMemoryException || ex is System.Runtime.InteropServices.ExternalException)
             {
                 throw new IOException("画像を読み込めませんでした。\n"+Path.GetFileName(path)+"\n"+ex.Message,ex);
+            }
+        }
+
+        private static void EmbedJpeg(Image original,int percent,Stream output)
+        {
+            int width=Math.Max(1,(int)Math.Round(original.Width*percent/100d));
+            int height=Math.Max(1,(int)Math.Round(original.Height*percent/100d));
+            using (var bitmap=new Bitmap(width,height,PixelFormat.Format24bppRgb))
+            {
+                using (var graphics=Graphics.FromImage(bitmap))
+                using (var attributes=new ImageAttributes())
+                {
+                    graphics.Clear(Color.White);
+                    graphics.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    attributes.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY);
+                    graphics.DrawImage(original,new Rectangle(0,0,width,height),0,0,original.Width,original.Height,
+                        GraphicsUnit.Pixel,attributes);
+                }
+                var codec=ImageCodecInfo.GetImageEncoders().First(encoder=>encoder.FormatID==ImageFormat.Jpeg.Guid);
+                using (var parameters=new EncoderParameters(1))
+                using (var buffer=new MemoryStream())
+                {
+                    parameters.Param[0]=new EncoderParameter(Encoder.Quality,90L);
+                    bitmap.Save(buffer,codec,parameters);
+                    buffer.Position=0;
+                    buffer.CopyTo(output);
+                }
             }
         }
 

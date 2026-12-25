@@ -980,7 +980,7 @@ jobs:
             }
             $export = [IO.Path]::Combine($dir,'imports.xlsx')
             $all = $type.GetMethod('Snapshot',$flags).Invoke($history,$null)
-            $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static).Invoke($null,[object[]]@($export,$all,100,2,$false))
+            $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static).Invoke($null,[object[]]@($export,$all,100,2,$false,$false))
             if (!(Test-Path -LiteralPath $export) -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($second)) -ne $before -or
                 [Convert]::ToBase64String([IO.File]::ReadAllBytes($jpeg)) -ne $jpegBefore) {
               throw 'Import, editing and export must leave the source file intact.'
@@ -1245,7 +1245,7 @@ jobs:
                 [void][ScreenInkExportDialog]::PostMessage($popup,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
               })
               $timer.Start()
-              $formType.GetMethod('SaveHistoryExcel',$flags).Invoke($form,[object[]]@($filename,$selected,75,4,$true))
+              $formType.GetMethod('SaveHistoryExcel',$flags).Invoke($form,[object[]]@($filename,$selected,75,4,$true,$false))
             }
             finally { $timer.Dispose() }
             if (!$script:exportCaption.StartsWith('Excel') -or ![IO.File]::Exists($filename)) {
@@ -1288,6 +1288,26 @@ jobs:
             }
           }
           finally { $form.Dispose(); $history.Dispose() }
+
+          $jpegFile = [IO.Path]::Combine($dir,'jpeg.xlsx')
+          $writer = $assembly.GetType('ScreenInk.ExcelImageExport',$true).GetMethod('Write',$static)
+          $writer.Invoke($null,[object[]]@($jpegFile,$selected,100,0,$false,$true))
+          $jpegBook = [IO.Compression.ZipFile]::OpenRead($jpegFile)
+          try {
+            $media = $jpegBook.GetEntry('xl/media/image1.jpg').Open()
+            try {
+              $photo = [Drawing.Bitmap]::new($media)
+              try {
+                if ($photo.RawFormat.Guid -ne [Drawing.Imaging.ImageFormat]::Jpeg.Guid -or
+                    $photo.Width -ne 1560 -or $photo.Height -ne 400 -or $photo.GetPixel(800,200).R -lt 245) {
+                  throw 'JPEG output must keep the original dimensions and flatten transparency to white.'
+                }
+              }
+              finally { $photo.Dispose() }
+            }
+            finally { $media.Dispose() }
+          }
+          finally { $jpegBook.Dispose() }
 
           $archive = [IO.Compression.ZipFile]::OpenRead($filename)
           try {

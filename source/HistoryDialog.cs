@@ -115,19 +115,20 @@ namespace ScreenInk
         private readonly NumericUpDown scale;
         private readonly ComboBox compression;
         private readonly CheckBox resize;
+        internal bool ExportJpeg { get { return compression.SelectedIndex==3; } }
         internal int CompressionLevel { get { return compression.SelectedIndex==2 ? 4 : compression.SelectedIndex==1 ? 2 : 0; } }
         internal bool ResizeImages { get { return resize.Checked && Percent<100; } }
         internal int Percent { get { return (int)scale.Value; } }
 
         internal ExcelScaleDialog(HistoryUi theme)
             : this(theme,new NumericUpDown { Minimum=1,Maximum=int.MaxValue,Value=100,Width=96,AccessibleName="出力倍率 (%)" },
-                new ComboBox { Width=146,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="PNGの可逆圧縮" },
+                new ComboBox { Width=170,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="埋め込み画像形式" },
                 new CheckBox { Text="貼り付け倍率に合わせて画像も縮小する",AutoSize=true,Anchor=AnchorStyles.Left }) { }
 
         private static Control ExportOptions(NumericUpDown scale,ComboBox compression,CheckBox resize)
         {
             var options=new FlowLayoutPanel { FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoSize=true };
-            options.Controls.Add(Ui.Row(Ui.Text("倍率"),scale,Ui.Text("%"),Ui.Text("PNG圧縮"),compression));
+            options.Controls.Add(Ui.Row(Ui.Text("倍率"),scale,Ui.Text("%"),Ui.Text("画像形式"),compression));
             options.Controls.Add(resize);
             return options;
         }
@@ -139,7 +140,7 @@ namespace ScreenInk
             this.scale=scale;
             this.compression=compression;
             this.resize=resize;
-            compression.Items.AddRange(new object[] { "なし","標準 (-o 2)","強め (-o 4)" });
+            compression.Items.AddRange(new object[] { "PNG（圧縮なし）","PNG（標準 -o 2）","PNG（強め -o 4）","JPEG（品質90）" });
             compression.SelectedIndex=0;
             resize.Enabled=scale.Value<100;
             scale.ValueChanged+=delegate { resize.Enabled=scale.Value<100; };
