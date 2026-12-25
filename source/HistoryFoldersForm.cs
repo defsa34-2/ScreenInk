@@ -9,7 +9,7 @@ namespace ScreenInk
     internal sealed class HistoryFoldersForm : Form
     {
         private readonly CaptureHistory history;
-        private readonly ListView folders;
+        private readonly HistoryTable folders;
         private readonly Button keep,removeProtection,toggleFolder,apply;
         private readonly Label selectedCount,folderCount;
         private readonly NumericUpDown retention;
