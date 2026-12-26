@@ -674,7 +674,7 @@ namespace ScreenInk
             window.PersistHistoryRetentionDays=SaveHistoryRetentionDays;
             if (previewSize.HasValue) window.Size=previewSize.Value;
             if (previewHistoryWidth.HasValue) window.RestoreHistoryPaneWidth(previewHistoryWidth.Value);
-            if (partial) window.Text="ScreenInk  |  途中までのスクロール撮影";
+            if (partial) window.Text="ScreenInk  |  キャプチャ履歴（途中までのスクロール撮影）";
             window.FormClosed+=delegate
             {
                 Size size=window.WindowState==FormWindowState.Normal ? window.Size : window.RestoreBounds.Size;

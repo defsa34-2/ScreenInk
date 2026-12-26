@@ -290,7 +290,7 @@ namespace ScreenInk
             theme=appearance ?? HistoryUi.Green;
             bitmap=bmp; this.folder=folder; this.history=history; currentEntry=selectedEntry;
             historyEntries=new List<CaptureHistoryEntry>(history.Snapshot());
-            Text="ScreenInk  |  プレビュー"; Icon=Ui.AppIcon(); Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi;
+            Text="ScreenInk  |  キャプチャ履歴"; Icon=Ui.AppIcon(); Font=Ui.Body; AutoScaleMode=AutoScaleMode.Dpi;
             StartPosition=FormStartPosition.CenterScreen; ClientSize=new Size(970,610); MinimumSize=new Size(665,410);
             var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=Padding.Empty,BackColor=theme.Surface };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -1097,7 +1097,7 @@ namespace ScreenInk
             header.Enabled=copyButton.Enabled=saveButton.Enabled=true;
             dimensions.Text=entry.Size.Width+" × "+entry.Size.Height+" px";
             status.Text=HistoryStatus(entry);
-            Text=entry.Partial ? "ScreenInk  |  途中までのスクロール撮影" : "ScreenInk  |  プレビュー";
+            Text=entry.Partial ? "ScreenInk  |  キャプチャ履歴（途中までのスクロール撮影）" : "ScreenInk  |  キャプチャ履歴";
         }
 
         private static string HistoryStatus(CaptureHistoryEntry entry)

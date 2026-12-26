@@ -1171,6 +1171,7 @@ jobs:
                   $no = $dialog.AcceptButton
                   $yes = $no.Parent.Controls | Where-Object { $_.DialogResult -eq 'Yes' }
                   $script:deleteChoicesValid = $no.DialogResult -eq 'No' -and $yes.Left -lt $no.Left -and
+                    $dialog.ClientSize.Height -lt 260 -and
                     $no.GetType().GetProperty('AlwaysShowFocus',$flags).GetValue($no)
                   $no.PerformClick()
                   break

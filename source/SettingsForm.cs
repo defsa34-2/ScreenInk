@@ -218,7 +218,7 @@ namespace ScreenInk
         private Control GeneralPage(string file)
         {
             var p=Page("全般");
-            Add(p,Label("外観（プレビュー・履歴フォルダー管理）"));
+            Add(p,Label("外観（キャプチャ履歴・履歴フォルダー管理）"));
             var appearance=Combo();
             appearance.Font=Font;
             appearance.Anchor=AnchorStyles.Left;
@@ -241,7 +241,7 @@ namespace ScreenInk
             var appearanceRow=Ui.Row(appearance,Ui.Text("モダンの配色",9),palette);
             appearanceRow.MinimumSize=new Size(0,Math.Max(appearance.PreferredHeight,palette.PreferredHeight)+14);
             Add(p,appearanceRow);
-            var appearanceHint=Ui.Text("設定を保存すると、次にプレビューを開いたときに反映します。",9);
+            var appearanceHint=Ui.Text("設定を保存すると、次にキャプチャ履歴を開いたときに反映します。",9);
             appearanceHint.Name="historyAppearanceHint";
             Add(p,appearanceHint);
             Add(p,Label("診断ログ"));

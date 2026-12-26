@@ -41,7 +41,7 @@ namespace ScreenInk
             heading.Font=HistoryUi.Heading;
             heading.Margin=new Padding(0,0,0,1);
             intro.Controls.Add(heading);
-            var help=Ui.Text("過去のフォルダーをプレビューの履歴一覧に追加できます。",9);
+            var help=Ui.Text("過去のフォルダーをキャプチャ履歴の一覧に追加できます。",9);
             help.ForeColor=Ui.Muted;
             intro.Controls.Add(help);
             layout.Controls.Add(intro,0,0);

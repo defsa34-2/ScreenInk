@@ -19,9 +19,9 @@ namespace ScreenInk
             MinimizeBox=MaximizeBox=ShowInTaskbar=ShowIcon=false;
             BackColor=theme.Card;
 
-            const int width=520, inset=22, textWidth=width-2*inset-18;
+            const int width=450, inset=16, textWidth=width-2*inset-18;
             var body=new FlowLayoutPanel { Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,
-                WrapContents=false,AutoScroll=true,Padding=new Padding(inset,17,inset,14) };
+                WrapContents=false,AutoScroll=true,Width=width,Padding=new Padding(inset,12,inset,9) };
             int height=body.Padding.Vertical;
             var title=AddText(body,heading,textWidth,12,theme.Modern ? theme.Accent : SystemColors.ControlText,true);
             height+=title.Height+title.Margin.Vertical;
@@ -39,16 +39,18 @@ namespace ScreenInk
 
             if (input!=null)
             {
+                input.MaximumSize=new Size(textWidth,0);
+                input.Width=textWidth;
                 body.Controls.Add(input);
-                height+=input.PreferredSize.Height+input.Margin.Vertical;
+                height+=input.GetPreferredSize(new Size(textWidth,0)).Height+input.Margin.Vertical;
             }
 
-            actions=new FlowLayoutPanel { Dock=DockStyle.Bottom,Height=58,FlowDirection=FlowDirection.RightToLeft,
-                WrapContents=false,Padding=new Padding(14,9,14,8),BackColor=theme.Surface };
+            actions=new FlowLayoutPanel { Dock=DockStyle.Bottom,Height=48,FlowDirection=FlowDirection.RightToLeft,
+                WrapContents=false,Padding=new Padding(12,6,12,4),BackColor=theme.Surface };
             actions.Paint+=(sender,e)=>theme.Separator(e.Graphics,actions.ClientRectangle,true);
             Controls.Add(body);
             Controls.Add(actions);
-            ClientSize=new Size(width,Math.Min(height+20,320)+actions.Height);
+            ClientSize=new Size(width,Math.Min(height,280)+actions.Height);
         }
 
         private static Label AddText(FlowLayoutPanel body,string text,int width,int size,Color color,bool bold=false)
@@ -57,7 +59,10 @@ namespace ScreenInk
             label.UseMnemonic=false;
             label.MaximumSize=new Size(width,0);
             label.ForeColor=color;
-            label.Margin=new Padding(0,0,0,8);
+            label.Margin=new Padding(0,0,0,6);
+            Size preferred=label.GetPreferredSize(new Size(width,0));
+            label.AutoSize=false;
+            label.Size=new Size(width,preferred.Height);
             body.Controls.Add(label);
             return label;
         }
@@ -133,7 +138,7 @@ namespace ScreenInk
             options.Controls.Add(Ui.Row(Ui.Text("倍率"),scale,Ui.Text("%"),Ui.Text("PNG圧縮"),compression));
             options.Controls.Add(resize);
             options.Controls.Add(Ui.Row(Ui.Text("行の高さ"),rowHeight,Ui.Text("pt")));
-            var rowHeightHint=Ui.Text("出力先のExcelシートの1行の高さです。画像間の空行3行の計算に使います。",9);
+            var rowHeightHint=Ui.Text("出力先のExcelシートの1行の高さです。画像間の空行計算に使います。",9);
             rowHeightHint.ForeColor=Ui.Muted;
             rowHeightHint.MaximumSize=new Size(435,0);
             options.Controls.Add(rowHeightHint);
