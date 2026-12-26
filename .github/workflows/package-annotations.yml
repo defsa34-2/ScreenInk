@@ -1286,6 +1286,13 @@ jobs:
                 $getChecked.Invoke($form,$null).Count -ne 3 -or ![IO.File]::Exists($dropFile)) {
               throw 'A mixed drop must import the file and folder images, show a result and preserve the source and checked rows.'
             }
+            $activeRow = $list.SelectedIndices[0]
+            $selectAll = [Windows.Forms.KeyEventArgs]::new([Windows.Forms.Keys]::Control -bor [Windows.Forms.Keys]::A)
+            $list.GetType().GetMethod('OnKeyDown',$flags).Invoke($list,@($selectAll))
+            if (!$selectAll.SuppressKeyPress -or $getChecked.Invoke($form,$null).Count -ne $list.VirtualListSize -or
+                $list.SelectedIndices.Count -ne 1 -or $list.SelectedIndices[0] -ne $activeRow) {
+              throw 'Ctrl+A must check the whole history list and leave the previewed row selected.'
+            }
           }
           finally { $form.Dispose(); $history.Dispose() }
 

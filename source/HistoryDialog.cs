@@ -133,6 +133,10 @@ namespace ScreenInk
             options.Controls.Add(Ui.Row(Ui.Text("倍率"),scale,Ui.Text("%"),Ui.Text("PNG圧縮"),compression));
             options.Controls.Add(resize);
             options.Controls.Add(Ui.Row(Ui.Text("行の高さ"),rowHeight,Ui.Text("pt")));
+            var rowHeightHint=Ui.Text("出力先のExcelシートの1行の高さです。画像間の空行3行の計算に使います。",9);
+            rowHeightHint.ForeColor=Ui.Muted;
+            rowHeightHint.MaximumSize=new Size(435,0);
+            options.Controls.Add(rowHeightHint);
             return options;
         }
 

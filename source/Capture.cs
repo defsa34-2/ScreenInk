@@ -548,6 +548,7 @@ namespace ScreenInk
             historyList.Columns.Add("版",38);
             historyList.SizeColumns(2,"☑ 選択","12/25 23:59:59","99999 × 99999","999");
             historyList.ExportCheckToggled+=ToggleExcelCheck;
+            historyList.ExportCheckAllRequested+=delegate { SetAllExcelChecks(true); };
             historyList.RetrieveVirtualItem+=(sender,e)=>
             {
                 if (e.ItemIndex>=historyEntries.Count) { e.Item=new ListViewItem(); return; }

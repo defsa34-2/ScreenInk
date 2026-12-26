@@ -8,6 +8,7 @@ namespace ScreenInk
         internal HistoryListView(HistoryUi theme) : base(theme,false) { }
 
         internal event Action<int> ExportCheckToggled;
+        internal event Action ExportCheckAllRequested;
 
         protected override void WndProc(ref Message message)
         {
@@ -42,7 +43,12 @@ namespace ScreenInk
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
-            if (e.KeyData==Keys.Space && SelectedIndices.Count==1)
+            if (e.KeyData==(Keys.Control|Keys.A))
+            {
+                ExportCheckAllRequested?.Invoke();
+                e.SuppressKeyPress=true;
+            }
+            else if (e.KeyData==Keys.Space && SelectedIndices.Count==1)
             {
                 ExportCheckToggled?.Invoke(SelectedIndices[0]);
                 e.SuppressKeyPress=true;
