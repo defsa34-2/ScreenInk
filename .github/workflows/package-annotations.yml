@@ -326,6 +326,27 @@ jobs:
             if (!$shapeMenu.DropDownItems[3].Checked -or $overlayType.GetProperty('Shape', $flags).GetValue($overlay).ToString() -ne 'Line') {
               throw 'Selecting a desktop shape did not update the overlay.'
             }
+            $widthMenu = $appType.GetField('widthMenu', $flags).GetValue($app)
+            if (($widthMenu.DropDownItems.Text -join ',') -ne '3 px,6 px,12 px,24 px' -or !$widthMenu.DropDownItems[1].Checked) {
+              throw 'The tray must offer every registered width and mark the current choice.'
+            }
+            $pen = $currentSettings.GetValue($app)
+            $pen.Widths = [int[]]@(9, 1, 128)
+            $pen.WidthIndex = 0
+            $appType.GetMethod('UpdateMenu', $flags).Invoke($app, $null)
+            $widthMenu.DropDownItems[2].PerformClick()
+            $appType.GetMethod('UpdateMenu', $flags).Invoke($app, $null)
+            if (($widthMenu.DropDownItems.Text -join ',') -ne '9 px,1 px,128 px' -or
+                !$widthMenu.DropDownItems[2].Checked -or $widthMenu.DropDownItems[0].Checked -or
+                $currentSettings.GetValue($app).Width -ne 128 -or
+                $overlayType.GetField('Settings', $flags).GetValue($overlay).Width -ne 128) {
+              throw 'Selecting a custom width must update the setting, overlay, and check mark.'
+            }
+            $widthCommand = [Enum]::Parse($assembly.GetType('ScreenInk.Command', $true), 'Width')
+            $appType.GetMethod('Run', $flags).Invoke($app, [object[]]@($widthCommand, $null, $null))
+            if ($currentSettings.GetValue($app).Width -ne 9) {
+              throw 'The width shortcut must still cycle and wrap around.'
+            }
             $palette = $currentSettings.GetValue($app)
             $palette.Colors = [string[]]@('#FF455E', '#FFD23F', '#24CF9A', '#4599FF', '#FFFFFF')
             $palette.ColorIndex = 0
