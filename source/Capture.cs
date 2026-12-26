@@ -270,6 +270,7 @@ namespace ScreenInk
         private CaptureHistoryEntry currentEntry;
         private Button deleteButton,excelButton,batchButton;
         private readonly ContextMenuStrip batchMenu;
+        private ContextMenuStrip historyFolderMenu;
         private readonly Label checkedCount=Ui.Text("",9,true);
         private readonly Label editState=Ui.Text("未保存の描画",9,true);
         private readonly Button copyButton,saveButton,saveEditsButton,undoButton;
@@ -388,8 +389,9 @@ namespace ScreenInk
             ConfigurePen(Settings.Defaults(),PenShape.Freehand);
             UpdatePenToolbar();
 
-            Control historyPanel=BuildHistoryList();
-            int historyMinimumWidth=historyList.MinimumTableWidth+historyPanel.Padding.Horizontal;
+            TableLayoutPanel historyPanel=BuildHistoryList();
+            int toolsWidth=historyPanel.GetControlFromPosition(0,1).GetPreferredSize(Size.Empty).Width;
+            int historyMinimumWidth=Math.Max(historyList.MinimumTableWidth,toolsWidth)+historyPanel.Padding.Horizontal;
             const int splitterWidth=7, previewMinimumWidth=355;
             int minimumWidth=historyMinimumWidth+previewMinimumWidth+splitterWidth+Width-ClientSize.Width;
             MinimumSize=new Size(Math.Max(MinimumSize.Width,minimumWidth),MinimumSize.Height);
@@ -507,27 +509,32 @@ namespace ScreenInk
             editState.Visible=undoButton.Enabled=saveEditsButton.Enabled=canEdit && viewport.HasEdits;
         }
 
-        private Control BuildHistoryList()
+        private TableLayoutPanel BuildHistoryList()
         {
-            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=4,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(10,5,8,0),BackColor=theme.Surface };
+            var panel=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=3,ColumnCount=1,Margin=Padding.Empty,Padding=new Padding(10,5,8,0),BackColor=theme.Surface };
             panel.Name="historyPanel";
-            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             historyCount.Text="履歴（"+historyEntries.Count+"件）";
             panel.Controls.Add(historyCount,0,0);
-            var manageFolder=theme.Button("フォルダー管理…",ManageHistoryFolders);
-            manageFolder.Name="manageHistoryFolders";
-            var openFolder=theme.Button("保存場所を開く",OpenHistoryFolder);
-            openFolder.Name="openHistoryFolder";
-            var folderTools=theme.Tools(manageFolder,openFolder);
-            panel.Controls.Add(folderTools,0,1);
-            var importFolder=theme.Button("画像フォルダーを取り込む…",ImportImageFolder);
+
+            historyFolderMenu=new ContextMenuStrip();
+            historyFolderMenu.Items.Add("フォルダー管理…",null,ManageHistoryFolders).Name="manageHistoryFolders";
+            historyFolderMenu.Items.Add("保存場所を開く",null,OpenHistoryFolder).Name="openHistoryFolder";
+            var foldersButton=theme.Button("履歴フォルダー ▾",delegate(object sender,EventArgs e)
+            {
+                var button=(Button)sender;
+                historyFolderMenu.Show(button,new Point(0,button.Height),ToolStripDropDownDirection.BelowRight);
+            });
+            foldersButton.Name="historyFolderMenuButton";
+            foldersButton.ContextMenuStrip=historyFolderMenu;
+            var importFolder=theme.Button("画像を取り込む…",ImportImageFolder);
             importFolder.Name="importImageFolder";
-            var importTools=theme.Tools(importFolder);
-            importTools.Padding=new Padding(0,0,0,6);
-            panel.Controls.Add(importTools,0,2);
+            var folderTools=theme.Tools(foldersButton,importFolder);
+            folderTools.WrapContents=false;
+            folderTools.Padding=new Padding(0,0,0,6);
+            panel.Controls.Add(folderTools,0,1);
 
             historyList=new HistoryListView(theme)
             {
@@ -569,7 +576,7 @@ namespace ScreenInk
                     SelectHistoryIndex(item.Index);
             };
             Shown+=delegate { RefreshHistoryList(); };
-            panel.Controls.Add(historyList,0,3);
+            panel.Controls.Add(historyList,0,2);
             return panel;
         }
 
@@ -1176,6 +1183,7 @@ namespace ScreenInk
             if (disposing)
             {
                 batchMenu?.Dispose();
+                historyFolderMenu?.Dispose();
                 bitmap?.Dispose();
             }
         }

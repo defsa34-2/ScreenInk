@@ -433,9 +433,9 @@ jobs:
 
             $formType = $assembly.GetType('ScreenInk.PreviewForm', $true)
             $preview = $formType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), 'current', $dir, $history, $false, $third,$null))
-            $historyButton = $preview.Controls.Find('openHistoryFolder', $true)
+            $historyButton = $preview.Controls.Find('historyFolderMenuButton', $true)
             if ($historyButton.Length -ne 1 -or ![object]::ReferenceEquals($formType.GetField('history', $flags).GetValue($preview), $history)) {
-              throw 'The preview must offer a button for the capture history root.'
+              throw 'The capture history window must offer a history folder menu.'
             }
             $viewport = $formType.GetField('viewport', $flags).GetValue($preview)
             $viewportType = $viewport.GetType().BaseType
@@ -653,8 +653,12 @@ jobs:
               throw 'Archived images must be added once and browsing must not change expiration.'
             }
             $panel = $preview.Controls.Find('historyPanel', $true)[0]
-            foreach ($name in @('manageHistoryFolders', 'openHistoryFolder', 'importImageFolder')) {
-              if ($panel.Controls.Find($name, $true).Length -ne 1) { throw "Missing history panel action: $name" }
+            $foldersButton = $panel.Controls.Find('historyFolderMenuButton', $true)[0]
+            $importButton = $panel.Controls.Find('importImageFolder', $true)[0]
+            if (!$foldersButton -or !$importButton -or $foldersButton.Parent -ne $importButton.Parent -or
+                $foldersButton.Parent.WrapContents -or
+                ($foldersButton.ContextMenuStrip.Items.Name -join ',') -ne 'manageHistoryFolders,openHistoryFolder') {
+              throw 'The history toolbar must fit on one row and provide both folder commands through the menu.'
             }
             $archived = $entries[3]
             if ([IO.Path]::GetDirectoryName($path.GetValue($archived)) -ne $paths[2] -or
