@@ -105,11 +105,20 @@ namespace ScreenInk
             return row;
         }
 
+        internal enum EditorIcon { None, Pen, Crop, Undo }
+
+        internal static void SetEditorIcon(Button button,EditorIcon icon)
+        {
+            ((HistoryButton)button).SetIcon(icon);
+        }
+
         private sealed class HistoryButton : Button
         {
             private readonly HistoryUi theme;
             private readonly bool primary,danger;
             private bool hovered,pressed,active;
+            private EditorIcon editorIcon;
+            private Bitmap editorImage;
             internal bool AlwaysShowFocus { get; set; }
 
             internal HistoryButton(HistoryUi theme,bool primary,bool danger)
@@ -121,9 +130,89 @@ namespace ScreenInk
 
             internal void SetActive(bool value)
             {
+                bool changed=active!=value;
                 active=value;
-                if (!theme.Modern) Text=value ? "✓ 閲覧" : "閲覧";
+                if (!theme.Modern || SystemInformation.HighContrast) StyleStandardMode(this,value);
+                if (changed) RefreshIcon();
                 Invalidate();
+            }
+            internal void SetIcon(EditorIcon icon)
+            {
+                editorIcon=icon;
+                TextImageRelation=TextImageRelation.ImageBeforeText;
+                ImageAlign=ContentAlignment.MiddleCenter;
+                RefreshIcon();
+            }
+            private void RefreshIcon()
+            {
+                if (editorIcon==EditorIcon.None || theme==null) return;
+                bool modern=theme.Modern && !SystemInformation.HighContrast;
+                Color color=!Enabled ? (modern ? Ui.Muted : SystemColors.GrayText) :
+                    active ? (modern ? theme.Accent : SystemColors.HighlightText) : (modern ? Ui.Navy : SystemColors.WindowText);
+                int size=Math.Max(16,DeviceDpi*16/96);
+                var next=new Bitmap(size,size);
+                using (var g=Graphics.FromImage(next))
+                using (var p=new Pen(color,1.6f) { StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round })
+                {
+                    g.SmoothingMode=SmoothingMode.AntiAlias;
+                    g.ScaleTransform(size/16f,size/16f);
+                    if (editorIcon==EditorIcon.Pen)
+                    {
+                        g.DrawPolygon(p,new[] { new PointF(2,14),new PointF(3,10),new PointF(11,2),new PointF(14,5),new PointF(6,13) });
+                        g.DrawLine(p,9,4,12,7);
+                    }
+                    else if (editorIcon==EditorIcon.Crop)
+                    {
+                        g.DrawLines(p,new[] { new PointF(4,1),new PointF(4,12),new PointF(15,12) });
+                        g.DrawLines(p,new[] { new PointF(1,4),new PointF(12,4),new PointF(12,15) });
+                    }
+                    else
+                    {
+                        g.DrawLines(p,new[] { new PointF(6,2),new PointF(2,6),new PointF(6,10) });
+                        g.DrawBezier(p,2,6,15,3,17,13,8,14);
+                    }
+                }
+                var old=editorImage;
+                editorImage=next;
+                Image=next;
+                old?.Dispose();
+                EnsureEditorCaptionWidth();
+            }
+
+            private const TextFormatFlags EditorCaptionFlags=TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.VerticalCenter;
+
+            private int EditorCaptionWidth()
+            {
+                return string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(Text,Font,
+                    new Size(int.MaxValue,int.MaxValue),EditorCaptionFlags).Width;
+            }
+
+            private int EditorGap { get { return string.IsNullOrEmpty(Text) ? 0 : Math.Max(4,4*DeviceDpi/96); } }
+
+            private void EnsureEditorCaptionWidth()
+            {
+                if (editorImage==null) return;
+                int required=editorImage.Width+EditorGap+EditorCaptionWidth()+Math.Max(10,10*DeviceDpi/96);
+                if (MinimumSize.Width<required) MinimumSize=new Size(required,MinimumSize.Height);
+                if (Width<required) Width=required;
+            }
+
+            private Rectangle EditorCaptionBounds(Rectangle face)
+            {
+                int captionWidth=EditorCaptionWidth();
+                int contentWidth=editorImage.Width+EditorGap+captionWidth;
+                int x=face.Left+Math.Max(4,(face.Width-contentWidth)/2);
+                int left=x+editorImage.Width+EditorGap;
+                return Rectangle.FromLTRB(left,face.Top,Math.Max(left,face.Right-4),face.Bottom);
+            }
+
+            protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); EnsureEditorCaptionWidth(); }
+            protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); RefreshIcon(); }
+            protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); RefreshIcon(); }
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) { Image=null; editorImage?.Dispose(); editorImage=null; }
+                base.Dispose(disposing);
             }
             protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
             protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
@@ -147,7 +236,16 @@ namespace ScreenInk
                     var ring=Rectangle.Inflate(face,-2,-2);
                     FillRound(e.Graphics,ring,Math.Max(3,DeviceDpi*5/96),background,primary ? Color.White : theme.Accent);
                 }
-                TextRenderer.DrawText(e.Graphics,Text,Font,Rectangle.Inflate(face,-4,0),foreground,TextFlags|TextFormatFlags.HorizontalCenter);
+                if (editorImage==null)
+                    TextRenderer.DrawText(e.Graphics,Text,Font,Rectangle.Inflate(face,-4,0),foreground,TextFlags|TextFormatFlags.HorizontalCenter);
+                else
+                {
+                    Rectangle caption=EditorCaptionBounds(face);
+                    int x=caption.Left-editorImage.Width-EditorGap;
+                    e.Graphics.DrawImageUnscaled(editorImage,x,face.Top+(face.Height-editorImage.Height)/2);
+                    if (!string.IsNullOrEmpty(Text))
+                        TextRenderer.DrawText(e.Graphics,Text,Font,caption,foreground,EditorCaptionFlags);
+                }
                 if (Focused && !AlwaysShowFocus && ShowFocusCues)
                     ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(face,-4,-4),foreground,background);
             }
@@ -161,6 +259,19 @@ namespace ScreenInk
         internal static void SelectMode(Button button,bool active)
         {
             ((HistoryButton)button).SetActive(active);
+        }
+
+        internal static void StyleStandardMode(ButtonBase button,bool active)
+        {
+            Color background=active ? SystemColors.Highlight : SystemColors.Window;
+            button.FlatStyle=FlatStyle.Flat;
+            button.UseVisualStyleBackColor=false;
+            button.BackColor=background;
+            button.ForeColor=active ? SystemColors.HighlightText : SystemColors.WindowText;
+            button.FlatAppearance.BorderColor=active ? SystemColors.Highlight : SystemColors.ControlDark;
+            button.FlatAppearance.MouseOverBackColor=active ? background : SystemColors.ControlLight;
+            button.FlatAppearance.MouseDownBackColor=active ? background : SystemColors.ControlLight;
+            button.FlatAppearance.CheckedBackColor=background;
         }
     }
 
@@ -236,6 +347,7 @@ namespace ScreenInk
     internal class HistoryTable : ListView
     {
         private readonly ImageList rowSpacing=new ImageList();
+        private readonly ImageList thumbnailSpacing=new ImageList();
         private readonly HistoryUi theme;
         private readonly bool folderTable;
         private int[] minimumColumnWidths=Array.Empty<int>();
@@ -256,6 +368,18 @@ namespace ScreenInk
                 rowSpacing.ImageSize=new Size(1,Math.Max(20,DeviceDpi*(folderTable ? 32 : 30)/96));
                 SmallImageList=rowSpacing;
             }
+        }
+
+        protected void SetThumbnailRowHeight(bool enabled)
+        {
+            OwnerDraw=theme.Modern || enabled;
+            if (enabled)
+                thumbnailSpacing.ImageSize=new Size(1,Math.Min(256,Math.Max(20,DeviceDpi*100/96)));
+            SmallImageList=enabled ? thumbnailSpacing : theme.Modern ? rowSpacing : null;
+            // Native report views can retain the previous larger row height even after
+            // the image list is removed. Recreate the view with the desired metrics.
+            if (IsHandleCreated) RecreateHandle();
+            Invalidate();
         }
 
         private int ReservedWidth
@@ -330,7 +454,7 @@ namespace ScreenInk
                 int width=Columns[index].Width;
                 var cell=new Rectangle(left,e.Bounds.Top,width,e.Bounds.Height);
                 if (cell.IntersectsWith(ClientRectangle))
-                    PaintItemCell(e.Graphics,cell,index<e.Item.SubItems.Count ? e.Item.SubItems[index].Text : "",index,background);
+                    PaintItemCell(e.Graphics,cell,index<e.Item.SubItems.Count ? e.Item.SubItems[index].Text : "",index,background,e.ItemIndex);
                 left+=width;
             }
             if (selected)
@@ -344,7 +468,7 @@ namespace ScreenInk
             }
         }
 
-        private void PaintItemCell(Graphics graphics,Rectangle bounds,string value,int column,Color background)
+        protected virtual void PaintItemCell(Graphics graphics,Rectangle bounds,string value,int column,Color background,int row)
         {
             bool badge=folderTable ? column>=3 : column==3;
             if (!badge)
@@ -374,7 +498,11 @@ namespace ScreenInk
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if (disposing) rowSpacing.Dispose();
+            if (disposing)
+            {
+                rowSpacing.Dispose();
+                thumbnailSpacing.Dispose();
+            }
         }
     }
 }
