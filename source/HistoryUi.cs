@@ -105,11 +105,20 @@ namespace ScreenInk
             return row;
         }
 
+        internal enum EditorIcon { None, Pen, Crop, Undo }
+
+        internal static void SetEditorIcon(Button button,EditorIcon icon)
+        {
+            ((HistoryButton)button).SetIcon(icon);
+        }
+
         private sealed class HistoryButton : Button
         {
             private readonly HistoryUi theme;
             private readonly bool primary,danger;
             private bool hovered,pressed,active;
+            private EditorIcon editorIcon;
+            private Bitmap editorImage;
             internal bool AlwaysShowFocus { get; set; }
 
             internal HistoryButton(HistoryUi theme,bool primary,bool danger)
@@ -121,9 +130,59 @@ namespace ScreenInk
 
             internal void SetActive(bool value)
             {
+                bool changed=active!=value;
                 active=value;
                 if (!theme.Modern || SystemInformation.HighContrast) StyleStandardMode(this,value);
+                if (changed) RefreshIcon();
                 Invalidate();
+            }
+            internal void SetIcon(EditorIcon icon)
+            {
+                editorIcon=icon;
+                TextImageRelation=TextImageRelation.ImageBeforeText;
+                ImageAlign=ContentAlignment.MiddleCenter;
+                RefreshIcon();
+            }
+            private void RefreshIcon()
+            {
+                if (editorIcon==EditorIcon.None || theme==null) return;
+                bool modern=theme.Modern && !SystemInformation.HighContrast;
+                Color color=!Enabled ? (modern ? Ui.Muted : SystemColors.GrayText) :
+                    active ? (modern ? theme.Accent : SystemColors.HighlightText) : (modern ? Ui.Navy : SystemColors.WindowText);
+                int size=Math.Max(16,DeviceDpi*16/96);
+                var next=new Bitmap(size,size);
+                using (var g=Graphics.FromImage(next))
+                using (var p=new Pen(color,1.6f) { StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round })
+                {
+                    g.SmoothingMode=SmoothingMode.AntiAlias;
+                    g.ScaleTransform(size/16f,size/16f);
+                    if (editorIcon==EditorIcon.Pen)
+                    {
+                        g.DrawPolygon(p,new[] { new PointF(2,14),new PointF(3,10),new PointF(11,2),new PointF(14,5),new PointF(6,13) });
+                        g.DrawLine(p,9,4,12,7);
+                    }
+                    else if (editorIcon==EditorIcon.Crop)
+                    {
+                        g.DrawLines(p,new[] { new PointF(4,1),new PointF(4,12),new PointF(15,12) });
+                        g.DrawLines(p,new[] { new PointF(1,4),new PointF(12,4),new PointF(12,15) });
+                    }
+                    else
+                    {
+                        g.DrawLines(p,new[] { new PointF(6,2),new PointF(2,6),new PointF(6,10) });
+                        g.DrawBezier(p,2,6,15,3,17,13,8,14);
+                    }
+                }
+                var old=editorImage;
+                editorImage=next;
+                Image=next;
+                old?.Dispose();
+            }
+            protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); RefreshIcon(); }
+            protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); RefreshIcon(); }
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) { Image=null; editorImage?.Dispose(); editorImage=null; }
+                base.Dispose(disposing);
             }
             protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
             protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
@@ -147,7 +206,17 @@ namespace ScreenInk
                     var ring=Rectangle.Inflate(face,-2,-2);
                     FillRound(e.Graphics,ring,Math.Max(3,DeviceDpi*5/96),background,primary ? Color.White : theme.Accent);
                 }
-                TextRenderer.DrawText(e.Graphics,Text,Font,Rectangle.Inflate(face,-4,0),foreground,TextFlags|TextFormatFlags.HorizontalCenter);
+                if (editorImage==null)
+                    TextRenderer.DrawText(e.Graphics,Text,Font,Rectangle.Inflate(face,-4,0),foreground,TextFlags|TextFormatFlags.HorizontalCenter);
+                else
+                {
+                    int textWidth=string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(Text,Font,Size.Empty,TextFlags|TextFormatFlags.NoPadding).Width;
+                    int gap=textWidth==0 ? 0 : 4*DeviceDpi/96;
+                    int x=face.Left+(face.Width-editorImage.Width-gap-textWidth)/2;
+                    e.Graphics.DrawImageUnscaled(editorImage,x,face.Top+(face.Height-editorImage.Height)/2);
+                    if (textWidth>0)
+                        TextRenderer.DrawText(e.Graphics,Text,Font,new Rectangle(x+editorImage.Width+gap,face.Top,textWidth,face.Height),foreground,TextFlags|TextFormatFlags.NoPadding);
+                }
                 if (Focused && !AlwaysShowFocus && ShowFocusCues)
                     ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(face,-4,-4),foreground,background);
             }

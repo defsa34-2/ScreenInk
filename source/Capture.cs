@@ -327,8 +327,8 @@ namespace ScreenInk
         private readonly Label checkedCount=Ui.Text("",9,true);
         private readonly Label editState=Ui.Text("未保存の編集",9,true);
         private readonly Button copyButton,saveButton,saveEditsButton,undoButton;
-        private readonly CheckBox penMode;
-        private readonly Button browseMode,applyCropButton,cancelCropButton;
+        private readonly Button penMode,cropMode,applyCropButton,cancelCropButton;
+        private readonly ToolTip editorTips=new ToolTip();
         private readonly FlowLayoutPanel penToolbar,penOptions,cropOptions;
         private readonly ComboBox shapeChoice,colorChoice,widthChoice;
         private Settings penSettings;
@@ -408,21 +408,23 @@ namespace ScreenInk
             imagePanel.Controls.Add(header,0,0);
             header.Enabled=bmp!=null;
 
-            browseMode=theme.Button("閲覧",SelectBrowseMode);
-            browseMode.Name="previewBrowseMode";
-            browseMode.AutoSize=false;
-            browseMode.Size=new Size(65,33);
-            penMode=new HistoryToggle(theme,false) { Text="編集",Appearance=Appearance.Button,AutoSize=false,Size=new Size(65,33),
-                FlatStyle=theme.Modern ? FlatStyle.Flat : FlatStyle.Standard,
-                MinimumSize=new Size(65,33),TextAlign=ContentAlignment.MiddleCenter,UseVisualStyleBackColor=!theme.Modern,
-                Name="previewPenMode",AutoCheck=false,Padding=new Padding(7,2,7,2),Anchor=AnchorStyles.Left,Cursor=Cursors.Hand };
-            if (theme.Modern) penMode.FlatAppearance.BorderSize=0;
-            penMode.Click+=delegate { penMode.Checked=true; };
-            penMode.CheckedChanged+=delegate
+            penMode=theme.Button("描画",SelectDrawMode);
+            penMode.Name="previewPenMode";
+            penMode.AutoSize=false;
+            penMode.Size=new Size(78,33);
+            HistoryUi.SetEditorIcon(penMode,HistoryUi.EditorIcon.Pen);
+            editorTips.SetToolTip(penMode,"描画（フリーハンド・図形）");
+            cropMode=theme.Button("トリミング",delegate
             {
-                viewport.CropEnabled=penMode.Checked && shapeChoice.SelectedIndex==Ink.ShapeNames.Length;
+                if (currentEntry==null) return;
+                viewport.CropEnabled=true;
                 UpdatePenToolbar();
-            };
+            });
+            cropMode.Name="previewCropMode";
+            cropMode.AutoSize=false;
+            cropMode.Size=new Size(114,33);
+            HistoryUi.SetEditorIcon(cropMode,HistoryUi.EditorIcon.Crop);
+            editorTips.SetToolTip(cropMode,"トリミング（画像の切り抜き）");
             applyCropButton=theme.Button("適用",delegate
             {
                 try { viewport.ApplyCrop(); }
@@ -438,16 +440,14 @@ namespace ScreenInk
                 UpdatePenToolbar();
             });
             cancelCropButton.Name="cancelPreviewCrop";
-            shapeChoice=PenChoice("編集ツール",116);
+            shapeChoice=PenChoice("描画ツール",116);
             shapeChoice.Name="previewEditTool";
             shapeChoice.Items.AddRange(Ink.ShapeNames);
-            shapeChoice.Items.Add("トリミング");
             shapeChoice.SelectedIndexChanged+=delegate
             {
                 int index=shapeChoice.SelectedIndex;
                 if (index<0) return;
-                viewport.CropEnabled=penMode.Checked && index==Ink.ShapeNames.Length;
-                if (index<Ink.ShapeNames.Length) viewport.Shape=(PenShape)index;
+                viewport.Shape=(PenShape)index;
                 UpdatePenToolbar();
             };
             colorChoice=PenChoice("色",50);
@@ -467,11 +467,17 @@ namespace ScreenInk
                 penSettings.WidthIndex=widthChoice.SelectedIndex;
                 viewport.RefreshPenCursor();
             };
-            undoButton=theme.Button("元に戻す",delegate { viewport.Undo(); });
+            undoButton=theme.Button("",delegate { viewport.Undo(); });
+            undoButton.Name="undoPreviewEdit";
+            undoButton.AccessibleName="元に戻す";
+            undoButton.AutoSize=false;
+            undoButton.Size=new Size(39,33);
+            HistoryUi.SetEditorIcon(undoButton,HistoryUi.EditorIcon.Undo);
+            editorTips.SetToolTip(undoButton,"元に戻す（Ctrl+Z）");
             saveEditsButton=theme.Button("編集版を履歴に保存",delegate { SaveEdits(); },true);
             saveEditsButton.Name="saveHistoryEdits";
-            var modes=theme.Group(browseMode,penMode);
-            penOptions=theme.Tools(colorChoice,widthChoice);
+            var modes=theme.Group(penMode,cropMode);
+            penOptions=theme.Tools(shapeChoice,colorChoice,widthChoice);
             cropOptions=theme.Tools(applyCropButton,cancelCropButton);
             penOptions.WrapContents=cropOptions.WrapContents=false;
             penOptions.Font=cropOptions.Font=Font;
@@ -482,7 +488,7 @@ namespace ScreenInk
             penOptions.Dock=cropOptions.Dock=DockStyle.Fill;
             optionSlot.Controls.Add(penOptions);
             optionSlot.Controls.Add(cropOptions);
-            var editTools=theme.Group(shapeChoice,optionSlot);
+            var editTools=theme.Group(optionSlot);
             var actions=theme.Group(undoButton,saveEditsButton);
             penToolbar=theme.Tools(modes,editTools,actions);
             penToolbar.AutoSize=false;
@@ -607,10 +613,9 @@ namespace ScreenInk
                 panes.Width-panes.Panel2MinSize-panes.SplitterWidth));
         }
 
-        private void SelectBrowseMode(object sender,EventArgs e)
+        private void SelectDrawMode(object sender,EventArgs e)
         {
             viewport.CropEnabled=false;
-            penMode.Checked=false;
             UpdatePenToolbar();
         }
 
@@ -652,14 +657,11 @@ namespace ScreenInk
             bool canEdit=currentEntry!=null;
             penToolbar.Enabled=canEdit;
             bool cropping=canEdit && viewport.CropEnabled;
-            if (!cropping && shapeChoice.SelectedIndex==Ink.ShapeNames.Length)
-                shapeChoice.SelectedIndex=(int)viewport.Shape;
-            viewport.PenEnabled=canEdit && penMode.Checked && !cropping;
-            HistoryUi.SelectMode(browseMode,!penMode.Checked);
-            if (!theme.Modern || SystemInformation.HighContrast) HistoryUi.StyleStandardMode(penMode,penMode.Checked);
-            shapeChoice.Enabled=penMode.Checked;
+            viewport.PenEnabled=canEdit && !cropping;
+            HistoryUi.SelectMode(penMode,canEdit && !cropping);
+            HistoryUi.SelectMode(cropMode,cropping);
             penOptions.Visible=!cropping;
-            penOptions.Enabled=penMode.Checked;
+            penOptions.Enabled=canEdit && !cropping;
             cropOptions.Visible=cropping;
             applyCropButton.Enabled=cropping && viewport.CanCrop;
             undoButton.Enabled=canEdit && viewport.HasEdits;
@@ -1282,6 +1284,7 @@ namespace ScreenInk
             currentEntry=entry;
             viewport.ClearEdits();
             viewport.SetImage(bitmap);
+            UpdatePenToolbar();
             previous?.Dispose();
             header.Enabled=copyButton.Enabled=saveButton.Enabled=true;
             dimensions.Text=entry.Size.Width+" × "+entry.Size.Height+" px";
@@ -1356,7 +1359,7 @@ namespace ScreenInk
         {
             if (keyData==Keys.Escape)
             {
-                if (viewport.CropEnabled) SelectBrowseMode(null,EventArgs.Empty);
+                if (viewport.CropEnabled) SelectDrawMode(null,EventArgs.Empty);
                 else Close();
                 return true;
             }
@@ -1369,6 +1372,7 @@ namespace ScreenInk
             base.Dispose(disposing);
             if (disposing)
             {
+                editorTips.Dispose();
                 batchMenu?.Dispose();
                 historyFolderMenu?.Dispose();
                 bitmap?.Dispose();
