@@ -276,7 +276,8 @@ namespace ScreenInk
         private readonly Button copyButton,saveButton,saveEditsButton,undoButton;
         private readonly CheckBox penMode;
         private readonly Button browseMode,cropMode,applyCropButton,cancelCropButton;
-        private readonly FlowLayoutPanel penToolbar;
+        private readonly TableLayoutPanel penToolbar;
+        private readonly FlowLayoutPanel editOptions;
         private readonly ComboBox shapeChoice,colorChoice,widthChoice;
         private Settings penSettings;
         private bool synchronizingHistory,historySelectionQueued,resolvingEdits;
@@ -350,11 +351,14 @@ namespace ScreenInk
             header.Enabled=bmp!=null;
 
             browseMode=theme.Button("閲覧",SelectBrowseMode);
+            browseMode.Name="previewBrowseMode";
+            browseMode.MinimumSize=new Size(65,33);
             penMode=new HistoryToggle(theme,false) { Text="描画",Appearance=Appearance.Button,AutoSize=true,
                 FlatStyle=theme.Modern ? FlatStyle.Flat : FlatStyle.Standard,
                 MinimumSize=new Size(65,33),TextAlign=ContentAlignment.MiddleCenter,UseVisualStyleBackColor=!theme.Modern,
-                Name="previewPenMode",Padding=new Padding(4,1,4,1),Anchor=AnchorStyles.Left,Cursor=Cursors.Hand };
+                Name="previewPenMode",AutoCheck=false,Padding=new Padding(7,2,7,2),Anchor=AnchorStyles.Left,Cursor=Cursors.Hand };
             if (theme.Modern) penMode.FlatAppearance.BorderSize=0;
+            penMode.Click+=delegate { penMode.Checked=true; };
             penMode.CheckedChanged+=delegate
             {
                 if (penMode.Checked) viewport.CropEnabled=false;
@@ -362,14 +366,12 @@ namespace ScreenInk
             };
             cropMode=theme.Button("トリミング",delegate
             {
-                bool enabled=!viewport.CropEnabled;
                 penMode.Checked=false;
-                viewport.CropEnabled=enabled;
-                if (enabled) viewport.Fit();
+                viewport.CropEnabled=true;
                 UpdatePenToolbar();
             });
             cropMode.Name="previewCropMode";
-            applyCropButton=theme.Button("適用",delegate
+            applyCropButton=theme.Button("切り抜きを適用",delegate
             {
                 try { viewport.ApplyCrop(); }
                 catch (Exception ex) when (ex is ArgumentException || ex is OutOfMemoryException ||
@@ -403,9 +405,16 @@ namespace ScreenInk
             undoButton=theme.Button("元に戻す",delegate { viewport.Undo(); });
             saveEditsButton=theme.Button("編集版を履歴に保存",delegate { SaveEdits(); },true);
             saveEditsButton.Name="saveHistoryEdits";
-            penToolbar=theme.Tools(theme.Group(browseMode,penMode,cropMode),shapeChoice,colorChoice,widthChoice,
-                applyCropButton,cancelCropButton,undoButton,saveEditsButton,editState);
-            penToolbar.Padding=new Padding(10,0,8,7);
+            penToolbar=new TableLayoutPanel { Dock=DockStyle.Fill,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                ColumnCount=1,RowCount=2,Margin=Padding.Empty,Padding=new Padding(10,0,8,7),BackColor=theme.Surface };
+            penToolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            penToolbar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            penToolbar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var modes=theme.Group(browseMode,penMode,cropMode);
+            penToolbar.Controls.Add(theme.Tools(modes,undoButton,saveEditsButton,editState),0,0);
+            editOptions=theme.Tools(shapeChoice,colorChoice,widthChoice,applyCropButton,cancelCropButton);
+            editOptions.Padding=new Padding(3,2,0,0);
+            penToolbar.Controls.Add(editOptions,0,1);
             penToolbar.Paint+=(sender,e)=>theme.Separator(e.Graphics,penToolbar.ClientRectangle,false);
             editState.ForeColor=Color.SaddleBrown;
             imagePanel.Controls.Add(penToolbar,0,1);
@@ -415,7 +424,8 @@ namespace ScreenInk
 
             TableLayoutPanel historyPanel=BuildHistoryList();
             int toolsWidth=historyPanel.GetControlFromPosition(0,1).GetPreferredSize(Size.Empty).Width;
-            int historyMinimumWidth=Math.Max(historyList.MinimumTableWidth,toolsWidth)+historyPanel.Padding.Horizontal;
+            int headingWidth=historyPanel.GetControlFromPosition(0,0).GetPreferredSize(Size.Empty).Width;
+            int historyMinimumWidth=Math.Max(historyList.MinimumTableWidth,Math.Max(toolsWidth,headingWidth))+historyPanel.Padding.Horizontal;
             const int splitterWidth=7, previewMinimumWidth=355;
             int minimumWidth=historyMinimumWidth+previewMinimumWidth+splitterWidth+Width-ClientSize.Width;
             MinimumSize=new Size(Math.Max(MinimumSize.Width,minimumWidth),MinimumSize.Height);
@@ -537,8 +547,11 @@ namespace ScreenInk
             viewport.PenEnabled=canEdit && penMode.Checked && !cropping;
             HistoryUi.SelectMode(browseMode,!penMode.Checked && !cropping);
             HistoryUi.SelectMode(cropMode,cropping);
-            shapeChoice.Visible=colorChoice.Visible=widthChoice.Visible=!cropping;
+            if (!theme.Modern || SystemInformation.HighContrast) HistoryUi.StyleStandardMode(penMode,penMode.Checked);
+            bool drawing=canEdit && penMode.Checked && !cropping;
+            shapeChoice.Visible=colorChoice.Visible=widthChoice.Visible=drawing;
             applyCropButton.Visible=cancelCropButton.Visible=cropping;
+            editOptions.Visible=drawing || cropping;
             applyCropButton.Enabled=cropping && viewport.CanCrop;
             editState.Visible=undoButton.Enabled=canEdit && viewport.HasEdits;
             saveEditsButton.Enabled=undoButton.Enabled && !cropping;
@@ -554,16 +567,22 @@ namespace ScreenInk
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             historyCount.Text="履歴（"+historyEntries.Count+"件）";
-            var thumbnailMode=theme.Button("サムネイル",delegate(object sender,EventArgs e)
-            {
-                synchronizingHistory=true;
-                try { historyList.ThumbnailMode=!historyList.ThumbnailMode; }
-                finally { synchronizingHistory=false; }
-                HistoryUi.SelectMode((Button)sender,historyList.ThumbnailMode);
-                RefreshHistoryList();
-            });
+            var detailsMode=theme.Button("一覧",null);
+            detailsMode.Name="historyDetailsMode";
+            var thumbnailMode=theme.Button("サムネイル",null);
             thumbnailMode.Name="historyThumbnailMode";
-            panel.Controls.Add(theme.Tools(historyCount,thumbnailMode),0,0);
+            detailsMode.Click+=delegate { ChangeHistoryDisplay(false,detailsMode,thumbnailMode); };
+            thumbnailMode.Click+=delegate { ChangeHistoryDisplay(true,detailsMode,thumbnailMode); };
+            HistoryUi.SelectMode(detailsMode,true);
+            HistoryUi.SelectMode(thumbnailMode,false);
+            var listHeading=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,
+                AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Margin=Padding.Empty };
+            listHeading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            listHeading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            historyCount.Anchor=AnchorStyles.Left;
+            listHeading.Controls.Add(historyCount,0,0);
+            listHeading.Controls.Add(theme.Group(detailsMode,thumbnailMode),1,0);
+            panel.Controls.Add(listHeading,0,0);
 
             historyFolderMenu=new ContextMenuStrip();
             historyFolderMenu.Items.Add("フォルダー管理…",null,ManageHistoryFolders).Name="manageHistoryFolders";
@@ -625,6 +644,17 @@ namespace ScreenInk
             Shown+=delegate { RefreshHistoryList(); };
             panel.Controls.Add(historyList,0,2);
             return panel;
+        }
+
+        private void ChangeHistoryDisplay(bool thumbnails,Button detailsMode,Button thumbnailMode)
+        {
+            if (historyList.ThumbnailMode==thumbnails) return;
+            synchronizingHistory=true;
+            try { historyList.ThumbnailMode=thumbnails; }
+            finally { synchronizingHistory=false; }
+            HistoryUi.SelectMode(detailsMode,!thumbnails);
+            HistoryUi.SelectMode(thumbnailMode,thumbnails);
+            RefreshHistoryList();
         }
 
         private void ToggleExcelCheck(int index)

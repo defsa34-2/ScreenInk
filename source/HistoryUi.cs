@@ -122,7 +122,7 @@ namespace ScreenInk
             internal void SetActive(bool value)
             {
                 active=value;
-                if (!theme.Modern) Text=value ? "✓ 閲覧" : "閲覧";
+                if (!theme.Modern || SystemInformation.HighContrast) StyleStandardMode(this,value);
                 Invalidate();
             }
             protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
@@ -161,6 +161,19 @@ namespace ScreenInk
         internal static void SelectMode(Button button,bool active)
         {
             ((HistoryButton)button).SetActive(active);
+        }
+
+        internal static void StyleStandardMode(ButtonBase button,bool active)
+        {
+            Color background=active ? SystemColors.Highlight : SystemColors.Window;
+            button.FlatStyle=FlatStyle.Flat;
+            button.UseVisualStyleBackColor=false;
+            button.BackColor=background;
+            button.ForeColor=active ? SystemColors.HighlightText : SystemColors.WindowText;
+            button.FlatAppearance.BorderColor=active ? SystemColors.Highlight : SystemColors.ControlDark;
+            button.FlatAppearance.MouseOverBackColor=active ? background : SystemColors.ControlLight;
+            button.FlatAppearance.MouseDownBackColor=active ? background : SystemColors.ControlLight;
+            button.FlatAppearance.CheckedBackColor=background;
         }
     }
 
@@ -236,6 +249,7 @@ namespace ScreenInk
     internal class HistoryTable : ListView
     {
         private readonly ImageList rowSpacing=new ImageList();
+        private readonly ImageList thumbnailSpacing=new ImageList();
         private readonly HistoryUi theme;
         private readonly bool folderTable;
         private int[] minimumColumnWidths=Array.Empty<int>();
@@ -260,13 +274,13 @@ namespace ScreenInk
 
         protected void SetThumbnailRowHeight(bool enabled)
         {
-            SmallImageList=null;
             OwnerDraw=theme.Modern || enabled;
-            if (OwnerDraw)
-            {
-                rowSpacing.ImageSize=new Size(1,Math.Max(20,DeviceDpi*(enabled ? 100 : 30)/96));
-                SmallImageList=rowSpacing;
-            }
+            if (enabled)
+                thumbnailSpacing.ImageSize=new Size(1,Math.Min(256,Math.Max(20,DeviceDpi*100/96)));
+            SmallImageList=enabled ? thumbnailSpacing : theme.Modern ? rowSpacing : null;
+            // Native report views can retain the previous larger row height even after
+            // the image list is removed. Recreate the view with the desired metrics.
+            if (IsHandleCreated) RecreateHandle();
             Invalidate();
         }
 
@@ -386,7 +400,11 @@ namespace ScreenInk
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if (disposing) rowSpacing.Dispose();
+            if (disposing)
+            {
+                rowSpacing.Dispose();
+                thumbnailSpacing.Dispose();
+            }
         }
     }
 }
