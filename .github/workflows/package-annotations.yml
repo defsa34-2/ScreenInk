@@ -788,6 +788,33 @@ jobs:
             }
             & $draw 70 50 10 10
             if ($hasEdits.GetValue($view) -or $save.Enabled) { throw 'Pen mode must start off.' }
+            $cropMode = $preview.Controls.Find('previewCropMode',$true)[0]
+            $applyCrop = $preview.Controls.Find('applyPreviewCrop',$true)[0]
+            $cancelCrop = $preview.Controls.Find('cancelPreviewCrop',$true)[0]
+            $cropMode.PerformClick()
+            & $draw 20 20 80 80
+            if (!$applyCrop.Enabled -or $hasEdits.GetValue($view)) { throw 'Selecting a crop must remain unapplied.' }
+            & $draw 50 50 60 60
+            & $draw 90 90 80 80
+            $applyCrop.PerformClick()
+            $cropped = $render.Invoke($view,$null)
+            try {
+              if (!$hasEdits.GetValue($view) -or !$save.Enabled -or
+                  [Math]::Abs($cropped.Width-50) -gt 1 -or [Math]::Abs($cropped.Height-50) -gt 1) {
+                throw 'Moving and resizing a crop must apply the selected pixel dimensions.'
+              }
+            }
+            finally { $cropped.Dispose() }
+            $viewType.GetMethod('Undo',$flags).Invoke($view,$null)
+            if ($hasEdits.GetValue($view) -or $viewType.GetProperty('ImageSize',$flags).GetValue($view).Width -ne 100) {
+              throw 'Undoing a crop must restore the original bitmap.'
+            }
+            $cropMode.PerformClick()
+            & $draw 20 20 80 80
+            $cancelCrop.PerformClick()
+            if ($hasEdits.GetValue($view) -or $viewType.GetProperty('CropEnabled',$flags).GetValue($view)) {
+              throw 'Cancel must discard an unapplied crop selection.'
+            }
             $mode.Checked = $true
             $move.Invoke($view, @((& $point 50 50)))
             $penCursor = $viewType.GetField('penCursorHandle', $flags)
@@ -835,6 +862,22 @@ jobs:
                 !$mode.Checked -or $hasEdits.GetValue($view) -or $save.Enabled) {
               throw 'Explicit save must select and focus the saved revision in the history list and keep pen mode ready.'
             }
+            $thumbnailMode = $preview.Controls.Find('historyThumbnailMode',$true)[0]
+            $normalHeight = $list.GetItemRect($savedIndex).Height
+            $list.GetType().GetMethod('OnKeyDown',$flags).Invoke($list,@([Windows.Forms.KeyEventArgs]::new([Windows.Forms.Keys]::Space)))
+            $thumbnailMode.PerformClick()
+            [Windows.Forms.Application]::DoEvents()
+            if (!$list.GetType().GetProperty('ThumbnailMode',$flags).GetValue($list) -or
+                $list.GetItemRect($savedIndex).Height -le $normalHeight -or
+                $list.SelectedIndices[0] -ne $savedIndex -or
+                $previewType.GetMethod('CheckedExcelEntries',$flags).Invoke($preview,$null).Count -ne 1 -or
+                !$list.GetType().GetMethod('Thumbnail',$flags).Invoke($list,@($savedIndex))) {
+              throw 'Thumbnail mode must display the image and retain the viewed row and check state.'
+            }
+            $thumbnailMode.PerformClick()
+            if ($list.GetItemRect($savedIndex).Height -ne $normalHeight -or $list.SelectedIndices[0] -ne $savedIndex) {
+              throw 'Returning to details must restore the compact row height and selection.'
+            }
             $shape.SetValue($view, [Enum]::Parse($shapeType, 'Freehand'))
             & $draw 10 55 60 55
             $rendered.Dispose()
@@ -847,6 +890,18 @@ jobs:
             if ($rendered.GetPixel(35,80).G -gt 45 -or $rendered.GetPixel(35,83).G -ne 255) {
               throw 'Preview horizontal straight line did not render as expected.'
             }
+            $cropMode.PerformClick()
+            & $draw 0 40 75 95
+            $applyCrop.PerformClick()
+            $cropped = $render.Invoke($view,$null)
+            try {
+              if ([Math]::Abs($cropped.Width-75) -gt 1 -or [Math]::Abs($cropped.Height-55) -gt 1 -or
+                  $cropped.GetPixel(35,15).G -gt 45) {
+                throw 'Cropping after drawing must keep the pixels of the drawing.'
+              }
+            }
+            finally { $cropped.Dispose() }
+            $mode.Checked=$true
             $script:editChoice = [Windows.Forms.DialogResult]::Yes
             $script:editDialogValid = $false
             $script:editDialogCount = 0
@@ -879,6 +934,13 @@ jobs:
               $timer.Start()
               $previewType.GetMethod('SelectHistoryIndex', $flags).Invoke($preview, @(0))
               $two = $snapshot.Invoke($history, $null)[2]
+              $savedCrop = [Drawing.Bitmap]::new($path.GetValue($two))
+              try {
+                if ([Math]::Abs($savedCrop.Width-75) -gt 1 -or [Math]::Abs($savedCrop.Height-55) -gt 1) {
+                  throw 'History must save the cropped image at its actual size.'
+                }
+              }
+              finally { $savedCrop.Dispose() }
               if (!$script:editDialogValid) { throw 'The pending edit dialog must show the filename, use the preview theme and default to cancel.' }
               if (![object]::ReferenceEquals($current.GetValue($preview), $entry) -or !$mode.Checked -or
                   $shape.GetValue($view).ToString() -ne 'Line' -or $hasEdits.GetValue($view)) {

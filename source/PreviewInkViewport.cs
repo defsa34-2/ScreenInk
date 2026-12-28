@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Collections.Generic;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
@@ -8,7 +9,40 @@ namespace ScreenInk
 {
     internal sealed class PreviewInkViewport : PreviewViewport
     {
-        private readonly Ink ink=new Ink();
+        private Ink ink=new Ink();
+        private readonly Stack<Tuple<Bitmap,Ink>> cropHistory=new Stack<Tuple<Bitmap,Ink>>();
+        private readonly PreviewCropSelection crop=new PreviewCropSelection();
+        private bool cropEnabled;
+        internal Size ImageSize { get { return Image==null ? Size.Empty : Image.Size; } }
+        internal bool CropEnabled
+        {
+            get { return cropEnabled; }
+            set
+            {
+                if (cropEnabled==value) return;
+                CancelStroke();
+                cropEnabled=value;
+                crop.Reset();
+                Capture=false;
+                RefreshPenCursor();
+                Invalidate();
+            }
+        }
+        internal bool CanCrop { get { return crop.Selection.Width>0 && crop.Selection.Height>0 &&
+            crop.Selection.Size!=ImageSize && !crop.Dragging; } }
+
+        internal void ApplyCrop()
+        {
+            if (!CropEnabled || !CanCrop) return;
+            Bitmap next;
+            using (var rendered=RenderEditedImage())
+                next=rendered.Clone(crop.Selection,PixelFormat.Format32bppArgb);
+            cropHistory.Push(Tuple.Create(Image,ink));
+            ink=new Ink();
+            CropEnabled=false;
+            SetImage(next);
+            NotifyEditsChanged();
+        }
         private Stroke active;
         private bool penEnabled;
         private Cursor penCursor;
@@ -28,7 +62,7 @@ namespace ScreenInk
                 RefreshPenCursor();
             }
         }
-        internal bool HasEdits { get { return !ink.IsEmpty; } }
+        internal bool HasEdits { get { return !ink.IsEmpty || cropHistory.Count>0; } }
         internal event Action EditsChanged;
 
         internal PreviewInkViewport(Bitmap image) : base(image) { }
@@ -36,23 +70,46 @@ namespace ScreenInk
         internal void Undo()
         {
             if (active!=null) { CancelStroke(); return; }
-            if (ink.IsEmpty) return;
-            ink.Undo();
+            if (CropEnabled) CropEnabled=false;
+            if (!ink.IsEmpty) ink.Undo();
+            else if (cropHistory.Count>0) RestoreCrop();
+            else return;
             NotifyEditsChanged();
         }
 
         internal void ClearEdits()
         {
             CancelStroke();
-            if (ink.IsEmpty) return;
+            CropEnabled=false;
+            if (!HasEdits) return;
+            while (cropHistory.Count>0) RestoreCrop();
             ink.Clear();
             NotifyEditsChanged();
+        }
+
+        private void RestoreCrop()
+        {
+            var previous=cropHistory.Pop();
+            var discarded=Image;
+            ink.Dispose();
+            ink=previous.Item2;
+            SetImage(previous.Item1);
+            discarded.Dispose();
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             Rectangle bounds=ImageBounds();
+            if (cropEnabled)
+            {
+                if (Image!=null && e.Button==MouseButtons.Left && crop.Begin(e.Location,bounds,Image.Size))
+                {
+                    Capture=true;
+                    NotifyEditsChanged();
+                }
+                return;
+            }
             if (!penEnabled || e.Button!=MouseButtons.Left || active!=null || !bounds.Contains(e.Location)) return;
             active=ink.Start(ToImagePoint(e.Location,bounds),PenSettings,Shape);
             Capture=true;
@@ -63,7 +120,12 @@ namespace ScreenInk
         {
             base.OnMouseMove(e);
             Rectangle bounds=ImageBounds();
-            if (active!=null)
+            if (cropEnabled && crop.Dragging)
+            {
+                crop.Move(e.Location,bounds,Image.Size);
+                Invalidate();
+            }
+            else if (active!=null)
             {
                 active.Extend(ToImagePoint(e.Location,bounds));
                 if (!bounds.Contains(e.Location) || !ClientRectangle.Contains(e.Location)) FinishStroke();
@@ -81,6 +143,14 @@ namespace ScreenInk
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (cropEnabled && e.Button==MouseButtons.Left && crop.Dragging)
+            {
+                crop.Move(e.Location,ImageBounds(),Image.Size);
+                crop.End();
+                Capture=false;
+                NotifyEditsChanged();
+                return;
+            }
             if (e.Button!=MouseButtons.Left || active==null) return;
             active.Extend(ToImagePoint(e.Location,ImageBounds()));
             FinishStroke();
@@ -89,7 +159,11 @@ namespace ScreenInk
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
             base.OnMouseCaptureChanged(e);
-            if (!Capture) CancelStroke();
+            if (!Capture)
+            {
+                if (crop.Dragging) { crop.End(); NotifyEditsChanged(); }
+                CancelStroke();
+            }
         }
 
         private void FinishStroke()
@@ -122,6 +196,11 @@ namespace ScreenInk
 
         private void UpdateCursor(Point point)
         {
+            if (cropEnabled && Image!=null)
+            {
+                Cursor=crop.CursorAt(point,ImageBounds(),Image.Size);
+                return;
+            }
             if (!penEnabled || !ClientRectangle.Contains(point) || !ImageBounds().Contains(point))
             {
                 Cursor=Cursors.Default;
@@ -162,7 +241,7 @@ namespace ScreenInk
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (!HasEdits || Image==null) return;
+            if (Image==null) return;
             Rectangle bounds=ImageBounds();
             var state=e.Graphics.Save();
             try
@@ -174,6 +253,7 @@ namespace ScreenInk
                 ink.Paint(e.Graphics,new Rectangle(Point.Empty,Image.Size));
             }
             finally { e.Graphics.Restore(state); }
+            if (cropEnabled) crop.Paint(e.Graphics,bounds,Image.Size);
         }
 
         internal Bitmap RenderEditedImage()
@@ -197,6 +277,13 @@ namespace ScreenInk
             {
                 active=null;
                 ReleasePenCursor();
+                if (cropHistory.Count>0) Image.Dispose();
+                while (cropHistory.Count>0)
+                {
+                    var previous=cropHistory.Pop();
+                    previous.Item2.Dispose();
+                    if (cropHistory.Count>0) previous.Item1.Dispose();
+                }
                 ink.Dispose();
             }
             base.Dispose(disposing);

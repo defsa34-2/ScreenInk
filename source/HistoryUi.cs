@@ -258,6 +258,18 @@ namespace ScreenInk
             }
         }
 
+        protected void SetThumbnailRowHeight(bool enabled)
+        {
+            SmallImageList=null;
+            OwnerDraw=theme.Modern || enabled;
+            if (OwnerDraw)
+            {
+                rowSpacing.ImageSize=new Size(1,Math.Max(20,DeviceDpi*(enabled ? 100 : 30)/96));
+                SmallImageList=rowSpacing;
+            }
+            Invalidate();
+        }
+
         private int ReservedWidth
         {
             get { return SystemInformation.VerticalScrollBarWidth+(theme.Modern ? 0 : SystemInformation.BorderSize.Width*2); }
@@ -330,7 +342,7 @@ namespace ScreenInk
                 int width=Columns[index].Width;
                 var cell=new Rectangle(left,e.Bounds.Top,width,e.Bounds.Height);
                 if (cell.IntersectsWith(ClientRectangle))
-                    PaintItemCell(e.Graphics,cell,index<e.Item.SubItems.Count ? e.Item.SubItems[index].Text : "",index,background);
+                    PaintItemCell(e.Graphics,cell,index<e.Item.SubItems.Count ? e.Item.SubItems[index].Text : "",index,background,e.ItemIndex);
                 left+=width;
             }
             if (selected)
@@ -344,7 +356,7 @@ namespace ScreenInk
             }
         }
 
-        private void PaintItemCell(Graphics graphics,Rectangle bounds,string value,int column,Color background)
+        protected virtual void PaintItemCell(Graphics graphics,Rectangle bounds,string value,int column,Color background,int row)
         {
             bool badge=folderTable ? column>=3 : column==3;
             if (!badge)

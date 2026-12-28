@@ -169,9 +169,9 @@ namespace ScreenInk
     internal sealed class PendingPreviewEditsDialog : HistoryDialog
     {
         internal PendingPreviewEditsDialog(HistoryUi theme,string filename)
-            : base(theme,"未保存の描画","描画を履歴に保存しますか？",
+            : base(theme,"未保存の編集","編集内容を履歴に保存しますか？",
                 "「履歴に保存」で、元の画像を残して編集版を追加します。\n"+
-                "「変更を破棄」で、今回の描画を取り消します。",
+                "「変更を破棄」で、今回の編集を取り消します。",
                 "編集中の画像  "+Path.GetFileName(filename))
         {
             var save=theme.Button("履歴に保存",null);

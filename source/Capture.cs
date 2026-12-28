@@ -272,10 +272,10 @@ namespace ScreenInk
         private readonly ContextMenuStrip batchMenu;
         private ContextMenuStrip historyFolderMenu;
         private readonly Label checkedCount=Ui.Text("",9,true);
-        private readonly Label editState=Ui.Text("未保存の描画",9,true);
+        private readonly Label editState=Ui.Text("未保存の編集",9,true);
         private readonly Button copyButton,saveButton,saveEditsButton,undoButton;
         private readonly CheckBox penMode;
-        private readonly Button browseMode;
+        private readonly Button browseMode,cropMode,applyCropButton,cancelCropButton;
         private readonly FlowLayoutPanel penToolbar;
         private readonly ComboBox shapeChoice,colorChoice,widthChoice;
         private Settings penSettings;
@@ -355,7 +355,31 @@ namespace ScreenInk
                 MinimumSize=new Size(65,33),TextAlign=ContentAlignment.MiddleCenter,UseVisualStyleBackColor=!theme.Modern,
                 Name="previewPenMode",Padding=new Padding(4,1,4,1),Anchor=AnchorStyles.Left,Cursor=Cursors.Hand };
             if (theme.Modern) penMode.FlatAppearance.BorderSize=0;
-            penMode.CheckedChanged+=delegate { UpdatePenToolbar(); };
+            penMode.CheckedChanged+=delegate
+            {
+                if (penMode.Checked) viewport.CropEnabled=false;
+                UpdatePenToolbar();
+            };
+            cropMode=theme.Button("トリミング",delegate
+            {
+                bool enabled=!viewport.CropEnabled;
+                penMode.Checked=false;
+                viewport.CropEnabled=enabled;
+                if (enabled) viewport.Fit();
+                UpdatePenToolbar();
+            });
+            cropMode.Name="previewCropMode";
+            applyCropButton=theme.Button("適用",delegate
+            {
+                try { viewport.ApplyCrop(); }
+                catch (Exception ex) when (ex is ArgumentException || ex is OutOfMemoryException ||
+                    ex is System.Runtime.InteropServices.ExternalException)
+                { ShowError("トリミングできませんでした。\n"+ex.Message); }
+                UpdatePenToolbar();
+            },true);
+            applyCropButton.Name="applyPreviewCrop";
+            cancelCropButton=theme.Button("キャンセル",delegate { SelectBrowseMode(null,EventArgs.Empty); });
+            cancelCropButton.Name="cancelPreviewCrop";
             shapeChoice=PenChoice("図形",107);
             shapeChoice.Items.AddRange(Ink.ShapeNames);
             shapeChoice.SelectedIndexChanged+=delegate { viewport.Shape=(PenShape)shapeChoice.SelectedIndex; };
@@ -379,8 +403,8 @@ namespace ScreenInk
             undoButton=theme.Button("元に戻す",delegate { viewport.Undo(); });
             saveEditsButton=theme.Button("編集版を履歴に保存",delegate { SaveEdits(); },true);
             saveEditsButton.Name="saveHistoryEdits";
-            penToolbar=theme.Tools(theme.Group(browseMode,penMode),shapeChoice,colorChoice,widthChoice,
-                undoButton,saveEditsButton,editState);
+            penToolbar=theme.Tools(theme.Group(browseMode,penMode,cropMode),shapeChoice,colorChoice,widthChoice,
+                applyCropButton,cancelCropButton,undoButton,saveEditsButton,editState);
             penToolbar.Padding=new Padding(10,0,8,7);
             penToolbar.Paint+=(sender,e)=>theme.Separator(e.Graphics,penToolbar.ClientRectangle,false);
             editState.ForeColor=Color.SaddleBrown;
@@ -465,7 +489,12 @@ namespace ScreenInk
                 panes.Width-panes.Panel2MinSize-panes.SplitterWidth));
         }
 
-        private void SelectBrowseMode(object sender,EventArgs e) { penMode.Checked=false; }
+        private void SelectBrowseMode(object sender,EventArgs e)
+        {
+            viewport.CropEnabled=false;
+            penMode.Checked=false;
+            UpdatePenToolbar();
+        }
 
         private ComboBox PenChoice(string label,int width)
         {
@@ -504,9 +533,17 @@ namespace ScreenInk
         {
             bool canEdit=currentEntry!=null;
             penToolbar.Enabled=canEdit;
-            viewport.PenEnabled=canEdit && penMode.Checked;
-            HistoryUi.SelectMode(browseMode,!penMode.Checked);
-            editState.Visible=undoButton.Enabled=saveEditsButton.Enabled=canEdit && viewport.HasEdits;
+            bool cropping=canEdit && viewport.CropEnabled;
+            viewport.PenEnabled=canEdit && penMode.Checked && !cropping;
+            HistoryUi.SelectMode(browseMode,!penMode.Checked && !cropping);
+            HistoryUi.SelectMode(cropMode,cropping);
+            shapeChoice.Visible=colorChoice.Visible=widthChoice.Visible=!cropping;
+            applyCropButton.Visible=cancelCropButton.Visible=cropping;
+            applyCropButton.Enabled=cropping && viewport.CanCrop;
+            editState.Visible=undoButton.Enabled=canEdit && viewport.HasEdits;
+            saveEditsButton.Enabled=undoButton.Enabled && !cropping;
+            Size size=viewport.ImageSize;
+            dimensions.Text=size.IsEmpty ? "" : size.Width+" × "+size.Height+" px";
         }
 
         private TableLayoutPanel BuildHistoryList()
@@ -517,7 +554,16 @@ namespace ScreenInk
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             historyCount.Text="履歴（"+historyEntries.Count+"件）";
-            panel.Controls.Add(historyCount,0,0);
+            var thumbnailMode=theme.Button("サムネイル",delegate(object sender,EventArgs e)
+            {
+                synchronizingHistory=true;
+                try { historyList.ThumbnailMode=!historyList.ThumbnailMode; }
+                finally { synchronizingHistory=false; }
+                HistoryUi.SelectMode((Button)sender,historyList.ThumbnailMode);
+                RefreshHistoryList();
+            });
+            thumbnailMode.Name="historyThumbnailMode";
+            panel.Controls.Add(theme.Tools(historyCount,thumbnailMode),0,0);
 
             historyFolderMenu=new ContextMenuStrip();
             historyFolderMenu.Items.Add("フォルダー管理…",null,ManageHistoryFolders).Name="manageHistoryFolders";
@@ -543,6 +589,7 @@ namespace ScreenInk
                 AccessibleName="キャプチャ履歴", AllowDrop=true,
                 AccessibleDescription="PNG、JPG、JPEGや画像フォルダーをドロップして取り込めます。"
             };
+            historyList.ThumbnailPath=index=>index>=0 && index<historyEntries.Count ? historyEntries[index].FilePath : null;
             historyList.DragEnter+=OnHistoryDragEnter;
             historyList.DragDrop+=OnHistoryDragDrop;
             historyList.Columns.Add("☐ 選択",66);
@@ -907,6 +954,7 @@ namespace ScreenInk
 
         private void ReadHistoryEntries()
         {
+            historyList.ClearThumbnails();
             historyEntries.Clear();
             historyEntries.AddRange(history.Snapshot());
             if (checkedForExcel.Count!=0)
@@ -1037,6 +1085,7 @@ namespace ScreenInk
             if (index<0) return;
             history.Delete(entry);
             historyEntries.RemoveAt(index);
+            historyList.ClearThumbnails();
             checkedForExcel.Remove(entry.FilePath);
             if (currentEntry==entry)
             {
@@ -1059,11 +1108,11 @@ namespace ScreenInk
                 }
                 if (historyEntries.Count==count) break;
             }
+            viewport.ClearEdits();
+            viewport.SetImage(null);
             bitmap?.Dispose();
             bitmap=null;
             currentEntry=null;
-            viewport.ClearEdits();
-            viewport.SetImage(null);
             dimensions.Text="";
             status.Text="表示できる画像がありません。";
             header.Enabled=copyButton.Enabled=saveButton.Enabled=false;
@@ -1172,7 +1221,12 @@ namespace ScreenInk
         }
         protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
         {
-            if (keyData==Keys.Escape) { Close(); return true; }
+            if (keyData==Keys.Escape)
+            {
+                if (viewport.CropEnabled) SelectBrowseMode(null,EventArgs.Empty);
+                else Close();
+                return true;
+            }
             if (keyData==(Keys.Control|Keys.Z)) { if (undoButton.Enabled) viewport.Undo(); return true; }
             if (keyData==(Keys.Control|Keys.S)) { if (saveEditsButton.Enabled) SaveEdits(); return true; }
             return base.ProcessCmdKey(ref msg,keyData);
