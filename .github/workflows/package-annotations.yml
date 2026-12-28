@@ -873,6 +873,14 @@ jobs:
             $previewType.GetMethod('ConfigurePen', $flags).Invoke($preview, @($settings, [Enum]::Parse($shapeType, 'Rectangle')))
             $mode = $preview.Controls.Find('previewPenMode', $true)[0]
             $cropMode = $preview.Controls.Find('previewCropMode', $true)[0]
+            foreach ($editorButton in @($mode,$cropMode)) {
+              $face=[Drawing.Rectangle]::Inflate($editorButton.ClientRectangle,-1,-1)
+              $caption=$editorButton.GetType().GetMethod('EditorCaptionBounds',$flags).Invoke($editorButton,@($face))
+              $textSize=[Windows.Forms.TextRenderer]::MeasureText($editorButton.Text,$editorButton.Font)
+              if ($caption.Width -lt $textSize.Width -or $caption.Right -gt $face.Right) {
+                throw "Icon button caption is clipped: $($editorButton.Text) needs $($textSize.Width), available $($caption.Width)."
+              }
+            }
             $save = $preview.Controls.Find('saveHistoryEdits', $true)[0]
             $view = $previewType.GetField('viewport', $flags).GetValue($preview)
             $viewType = $view.GetType()

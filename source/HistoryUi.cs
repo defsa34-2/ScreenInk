@@ -176,7 +176,37 @@ namespace ScreenInk
                 editorImage=next;
                 Image=next;
                 old?.Dispose();
+                EnsureEditorCaptionWidth();
             }
+
+            private const TextFormatFlags EditorCaptionFlags=TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.VerticalCenter;
+
+            private int EditorCaptionWidth()
+            {
+                return string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(Text,Font,
+                    new Size(int.MaxValue,int.MaxValue),EditorCaptionFlags).Width;
+            }
+
+            private int EditorGap { get { return string.IsNullOrEmpty(Text) ? 0 : Math.Max(4,4*DeviceDpi/96); } }
+
+            private void EnsureEditorCaptionWidth()
+            {
+                if (editorImage==null) return;
+                int required=editorImage.Width+EditorGap+EditorCaptionWidth()+Math.Max(10,10*DeviceDpi/96);
+                if (MinimumSize.Width<required) MinimumSize=new Size(required,MinimumSize.Height);
+                if (Width<required) Width=required;
+            }
+
+            private Rectangle EditorCaptionBounds(Rectangle face)
+            {
+                int captionWidth=EditorCaptionWidth();
+                int contentWidth=editorImage.Width+EditorGap+captionWidth;
+                int x=face.Left+Math.Max(4,(face.Width-contentWidth)/2);
+                int left=x+editorImage.Width+EditorGap;
+                return Rectangle.FromLTRB(left,face.Top,Math.Max(left,face.Right-4),face.Bottom);
+            }
+
+            protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); EnsureEditorCaptionWidth(); }
             protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); RefreshIcon(); }
             protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); RefreshIcon(); }
             protected override void Dispose(bool disposing)
@@ -210,12 +240,11 @@ namespace ScreenInk
                     TextRenderer.DrawText(e.Graphics,Text,Font,Rectangle.Inflate(face,-4,0),foreground,TextFlags|TextFormatFlags.HorizontalCenter);
                 else
                 {
-                    int textWidth=string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(Text,Font,Size.Empty,TextFlags|TextFormatFlags.NoPadding).Width;
-                    int gap=textWidth==0 ? 0 : 4*DeviceDpi/96;
-                    int x=face.Left+(face.Width-editorImage.Width-gap-textWidth)/2;
+                    Rectangle caption=EditorCaptionBounds(face);
+                    int x=caption.Left-editorImage.Width-EditorGap;
                     e.Graphics.DrawImageUnscaled(editorImage,x,face.Top+(face.Height-editorImage.Height)/2);
-                    if (textWidth>0)
-                        TextRenderer.DrawText(e.Graphics,Text,Font,new Rectangle(x+editorImage.Width+gap,face.Top,textWidth,face.Height),foreground,TextFlags|TextFormatFlags.NoPadding);
+                    if (!string.IsNullOrEmpty(Text))
+                        TextRenderer.DrawText(e.Graphics,Text,Font,caption,foreground,EditorCaptionFlags);
                 }
                 if (Focused && !AlwaysShowFocus && ShowFocusCues)
                     ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(face,-4,-4),foreground,background);
