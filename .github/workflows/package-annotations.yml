@@ -762,13 +762,12 @@ jobs:
               $classic.Show()
               [Windows.Forms.Application]::DoEvents()
               $classicList = $previewType.GetField('historyList',$flags).GetValue($classic)
-              $details = $classic.Controls.Find('historyDetailsMode',$true)[0]
               $thumbs = $classic.Controls.Find('historyThumbnailMode',$true)[0]
               $browse = $classic.Controls.Find('previewBrowseMode',$true)[0]
-              $cropToggle = $classic.Controls.Find('previewCropMode',$true)[0]
+              $classicTool = $classic.Controls.Find('previewEditTool',$true)[0]
               $penToggle = $classic.Controls.Find('previewPenMode',$true)[0]
-              $names = @($details.Text,$thumbs.Text,$browse.Text,$cropToggle.Text,$penToggle.Text)
-              if (($names | Select-Object -Unique).Count -ne 5) { throw 'Each view and edit mode must have its own label.' }
+              $names = @($thumbs.Text,$browse.Text,$penToggle.Text)
+              if (($names | Select-Object -Unique).Count -ne 3) { throw 'Each view and edit mode must have its own label.' }
               $compactHeight = $classicList.GetItemRect(0).Height
               $classicList.GetType().GetMethod('OnKeyDown',$flags).Invoke($classicList,@([Windows.Forms.KeyEventArgs]::new([Windows.Forms.Keys]::Space)))
               for ($i=0;$i -lt 3;$i++) {
@@ -777,7 +776,7 @@ jobs:
                 if ($classicList.GetItemRect(0).Height -le $compactHeight -or $classicList.SelectedIndices[0] -ne 0) {
                   throw 'Standard thumbnail mode must expand the native row height and preserve selection.'
                 }
-                $details.PerformClick()
+                $thumbs.PerformClick()
                 [Windows.Forms.Application]::DoEvents()
                 if ($classicList.GetItemRect(0).Height -ne $compactHeight -or $classicList.SelectedIndices[0] -ne 0 -or
                     $previewType.GetMethod('CheckedExcelEntries',$flags).Invoke($classic,$null).Count -ne 1) {
@@ -790,7 +789,8 @@ jobs:
               $fit=$viewBase.GetProperty('FitsWindow',$flags)
               $fitWidth=$viewBase.GetProperty('FitsWidth',$flags)
               $viewBase.GetMethod('SetScale',$flags).Invoke($classicView,@([double]1.5))
-              $cropToggle.PerformClick()
+              $penToggle.Checked=$true
+              $classicTool.SelectedIndex=4
               if ($fit.GetValue($classicView) -or $fitWidth.GetValue($classicView) -or $scale.GetValue($classicView) -ne 1.5 -or
                   !$classic.Controls.Find('applyPreviewCrop',$true)[0].Visible) {
                 throw 'Crop mode must retain manual zoom and show contextual crop operations.'
@@ -801,14 +801,67 @@ jobs:
                 throw 'Browse mode must retain manual zoom and hide crop operations.'
               }
               $viewBase.GetMethod('FitWidth',$flags).Invoke($classicView,$null)
-              $cropToggle.PerformClick()
+              $penToggle.Checked=$true
+              $classicTool.SelectedIndex=4
               $browse.PerformClick()
               if (!$fitWidth.GetValue($classicView)) { throw 'Switching edit modes must retain fit-width mode.' }
-              if ((@($details.Text,$thumbs.Text,$browse.Text,$cropToggle.Text,$penToggle.Text) -join '|') -ne ($names -join '|')) {
+              foreach ($windowWidth in @(1100, $classic.MinimumSize.Width+20)) {
+                $classic.Width=$windowWidth
+                $viewBase.GetMethod('Fit',$flags).Invoke($classicView,$null)
+                [Windows.Forms.Application]::DoEvents()
+                $beforeBounds=$classicView.Bounds
+                $beforeScale=$scale.GetValue($classicView)
+                $penToggle.Checked=$true
+                $classicTool.SelectedIndex=4
+                [Windows.Forms.Application]::DoEvents()
+                if ($classicView.Bounds -ne $beforeBounds -or $scale.GetValue($classicView) -ne $beforeScale) {
+                  throw 'Entering crop must not change the viewport size or fit zoom.'
+                }
+                $classicTool.SelectedIndex=0
+                [Windows.Forms.Application]::DoEvents()
+                $b=$viewBase.GetMethod('ImageBounds',$flags).Invoke($classicView,$null)
+                $m1=[Windows.Forms.MouseEventArgs]::new([Windows.Forms.MouseButtons]::Left,1,($b.Left+[int]($b.Width/4)),($b.Top+[int]($b.Height/4)),0)
+                $m2=[Windows.Forms.MouseEventArgs]::new([Windows.Forms.MouseButtons]::Left,1,($b.Left+[int]($b.Width/2)),($b.Top+[int]($b.Height/2)),0)
+                $classicView.GetType().GetMethod('OnMouseDown',$flags).Invoke($classicView,@($m1))
+                $classicView.GetType().GetMethod('OnMouseMove',$flags).Invoke($classicView,@($m2))
+                $classicView.GetType().GetMethod('OnMouseUp',$flags).Invoke($classicView,@($m2))
+                [Windows.Forms.Application]::DoEvents()
+                if (!$classicView.GetType().GetProperty('HasEdits',$flags).GetValue($classicView) -or
+                    $classicView.Bounds -ne $beforeBounds -or $scale.GetValue($classicView) -ne $beforeScale) {
+                  throw 'Drawing and showing the unsaved label must not change the viewport size or fit zoom.'
+                }
+                $classicView.GetType().GetMethod('ClearEdits',$flags).Invoke($classicView,$null)
+                $browse.PerformClick()
+              }
+
+              if ((@($thumbs.Text,$browse.Text,$penToggle.Text) -join '|') -ne ($names -join '|')) {
                 throw 'Mode labels must remain unchanged through every switch.'
               }
             }
             finally { $classic.Dispose() }
+            $large=[Drawing.Bitmap]::new(2560,1440)
+            $largeView=$null
+            $largeRendered=$null
+            try {
+              $largeType=$assembly.GetType('ScreenInk.PreviewInkViewport',$true)
+              $largeView=$largeType.GetConstructors($flags)[0].Invoke([object[]]@($large))
+              $largeBase=$largeType.BaseType
+              $largeBase.GetMethod('SetScale',$flags).Invoke($largeView,@([double]0.5))
+              $cacheMethod=$largeBase.GetMethod('ScaledPreview',$flags)
+              $cache=$cacheMethod.Invoke($largeView,@([Drawing.Size]::new(1280,720)))
+              if (!$cache -or ![object]::ReferenceEquals($cache,$cacheMethod.Invoke($largeView,@([Drawing.Size]::new(1280,720))))) {
+                throw 'Large reduced images must reuse the display bitmap.'
+              }
+              $largeRendered=$largeType.GetMethod('RenderEditedImage',$flags).Invoke($largeView,$null)
+              if ($largeRendered.Width -ne 2560 -or $largeRendered.Height -ne 1440) {
+                throw 'The display bitmap must not reduce export or editing resolution.'
+              }
+            }
+            finally {
+              if ($largeRendered) { $largeRendered.Dispose() }
+              if ($largeView) { $largeView.Dispose() }
+              $large.Dispose()
+            }
             $preview = $previewType.GetConstructors($flags)[0].Invoke([object[]]@([Drawing.Bitmap]$image.Clone(), '', $dir, $history, $false, $entry,$null))
             $preview.Show()
             $settings = $assembly.GetType('ScreenInk.Settings', $true).GetMethod('Defaults').Invoke($null, $null)
@@ -842,10 +895,11 @@ jobs:
             }
             & $draw 70 50 10 10
             if ($hasEdits.GetValue($view) -or $save.Enabled) { throw 'Pen mode must start off.' }
-            $cropMode = $preview.Controls.Find('previewCropMode',$true)[0]
+            $tool = $preview.Controls.Find('previewEditTool',$true)[0]
             $applyCrop = $preview.Controls.Find('applyPreviewCrop',$true)[0]
             $cancelCrop = $preview.Controls.Find('cancelPreviewCrop',$true)[0]
-            $cropMode.PerformClick()
+            $mode.Checked=$true
+            $tool.SelectedIndex=4
             & $draw 20 20 80 80
             if (!$applyCrop.Enabled -or $hasEdits.GetValue($view)) { throw 'Selecting a crop must remain unapplied.' }
             & $draw 50 50 60 60
@@ -863,7 +917,8 @@ jobs:
             if ($hasEdits.GetValue($view) -or $viewType.GetProperty('ImageSize',$flags).GetValue($view).Width -ne 100) {
               throw 'Undoing a crop must restore the original bitmap.'
             }
-            $cropMode.PerformClick()
+            $mode.Checked=$true
+            $tool.SelectedIndex=4
             & $draw 20 20 80 80
             $cancelCrop.PerformClick()
             if ($hasEdits.GetValue($view) -or $viewType.GetProperty('CropEnabled',$flags).GetValue($view)) {
@@ -928,7 +983,7 @@ jobs:
                 !$list.GetType().GetMethod('Thumbnail',$flags).Invoke($list,@($savedIndex))) {
               throw 'Thumbnail mode must display the image and retain the viewed row and check state.'
             }
-            $preview.Controls.Find('historyDetailsMode',$true)[0].PerformClick()
+            $thumbnailMode.PerformClick()
             [Windows.Forms.Application]::DoEvents()
             if ($list.GetItemRect($savedIndex).Height -ne $normalHeight -or $list.SelectedIndices[0] -ne $savedIndex) {
               throw 'Returning to details must restore the compact row height and selection.'
@@ -945,7 +1000,8 @@ jobs:
             if ($rendered.GetPixel(35,80).G -gt 45 -or $rendered.GetPixel(35,83).G -ne 255) {
               throw 'Preview horizontal straight line did not render as expected.'
             }
-            $cropMode.PerformClick()
+            $mode.Checked=$true
+            $tool.SelectedIndex=4
             & $draw 0 40 75 95
             $applyCrop.PerformClick()
             $cropped = $render.Invoke($view,$null)

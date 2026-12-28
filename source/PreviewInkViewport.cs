@@ -62,6 +62,7 @@ namespace ScreenInk
                 RefreshPenCursor();
             }
         }
+        protected override bool FastPreview { get { return active!=null || crop.Dragging; } }
         internal bool HasEdits { get { return !ink.IsEmpty || cropHistory.Count>0; } }
         internal event Action EditsChanged;
 
@@ -113,7 +114,7 @@ namespace ScreenInk
             if (!penEnabled || e.Button!=MouseButtons.Left || active!=null || !bounds.Contains(e.Location)) return;
             active=ink.Start(ToImagePoint(e.Location,bounds),PenSettings,Shape);
             Capture=true;
-            Invalidate();
+            InvalidateInk(active.Bounds,bounds);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -127,9 +128,9 @@ namespace ScreenInk
             }
             else if (active!=null)
             {
-                active.Extend(ToImagePoint(e.Location,bounds));
+                Rectangle dirty=active.Extend(ToImagePoint(e.Location,bounds));
                 if (!bounds.Contains(e.Location) || !ClientRectangle.Contains(e.Location)) FinishStroke();
-                else Invalidate();
+                else InvalidateInk(dirty,bounds);
             }
             UpdateCursor(e.Location);
         }
@@ -230,6 +231,16 @@ namespace ScreenInk
             penCursorHandle=IntPtr.Zero;
         }
 
+        private void InvalidateInk(Rectangle dirty,Rectangle bounds)
+        {
+            if (dirty.IsEmpty) return;
+            double sx=bounds.Width/(double)Image.Width,sy=bounds.Height/(double)Image.Height;
+            var area=Rectangle.FromLTRB(bounds.Left+(int)Math.Floor(dirty.Left*sx),
+                bounds.Top+(int)Math.Floor(dirty.Top*sy),bounds.Left+(int)Math.Ceiling(dirty.Right*sx),
+                bounds.Top+(int)Math.Ceiling(dirty.Bottom*sy));
+            Invalidate(Rectangle.Inflate(area,2,2));
+        }
+
         private Point ToImagePoint(Point location,Rectangle bounds)
         {
             double x=(location.X-bounds.Left)*(double)Image.Width/bounds.Width;
@@ -250,7 +261,12 @@ namespace ScreenInk
                 e.Graphics.TranslateTransform(bounds.Left,bounds.Top);
                 e.Graphics.ScaleTransform((float)bounds.Width/Image.Width,(float)bounds.Height/Image.Height);
                 e.Graphics.PixelOffsetMode=PixelOffsetMode.Default;
-                ink.Paint(e.Graphics,new Rectangle(Point.Empty,Image.Size));
+                Rectangle dirty=Rectangle.Intersect(e.ClipRectangle,bounds);
+                double sx=Image.Width/(double)bounds.Width,sy=Image.Height/(double)bounds.Height;
+                var source=Rectangle.FromLTRB((int)Math.Floor((dirty.Left-bounds.Left)*sx),
+                    (int)Math.Floor((dirty.Top-bounds.Top)*sy),(int)Math.Ceiling((dirty.Right-bounds.Left)*sx),
+                    (int)Math.Ceiling((dirty.Bottom-bounds.Top)*sy));
+                if (!dirty.IsEmpty) ink.Paint(e.Graphics,source);
             }
             finally { e.Graphics.Restore(state); }
             if (cropEnabled) crop.Paint(e.Graphics,bounds,Image.Size);
