@@ -1,7 +1,5 @@
 name: Collect Oxipng license review materials
 on:
-  push:
-    branches: [20261231_optional-png-tools]
   workflow_dispatch:
 permissions:
   contents: read

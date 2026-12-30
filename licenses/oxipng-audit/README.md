@@ -13,5 +13,10 @@ The generated inventory alone is not sufficient to declare binary compliance:
 verify license choices, missing files, embedded notices, native dependencies and
 the exact Rust runtime notices before enabling Oxipng redistribution.
 
-Until reviewed, the development package contains ScreenInk alone, with
-instructions for obtaining Oxipng and pngquant independently.
+A [preliminary manual inventory](manual-review.md) records reviewed license
+metadata for 55 potential packages (including Oxipng itself).
+
+Distribution policy from v1.8.0: neither Oxipng nor pngquant is included in
+ScreenInk packages. Users obtain the EXEs independently. The audit is retained
+as reference material if the distribution policy changes in the future.
+The audit workflow is manual-only; bundling is not an approved release goal.

@@ -2,12 +2,12 @@
 
 Windows の画面を操作しながら、その場に半透明の線を書き込めるトレイ常駐アプリです。線を含む画面をキャプチャし、履歴から画像の編集やExcel出力ができます。
 
-開発中のバージョンは **1.8.0** です。現在の正式配布版は [ScreenInk-v1.7.0-windows.zip](dist/ScreenInk-v1.7.0-windows.zip) です。開発版は GitHub Actions の ScreenInk-Windows アーティファクトから取得できます。
+開発中のバージョンは **1.8.0** です。正式配布への反映は動作確認後に行います。開発版は GitHub Actions の ScreenInk-Windows アーティファクトから取得できます。
 
 ## 1.8.0 の主な変更
 
 - Excel出力時にpngquant（別途取得）を利用して256色・128色・64色に減色できます。初期値は減色なしです。
-- Oxipng・pngquantは任意の外部ツールです。未検出の場合は該当の設定を無効にし、実行失敗時は可能な処理で出力を続け、完了時に通知します。
+- Oxipng・pngquantはいずれも別途取得する任意の外部ツールです。ScreenInkの配布ZIPには同梱せず、自動ダウンロードも行いません。未検出の場合は該当の設定を無効にし、実行失敗時は可能な処理で出力を続け、完了時に通知します。
 - ScreenInk本体と外部ツールのライセンス表記を整理しました。
 
 ## 1.7.0 の主な変更
@@ -107,9 +107,9 @@ Excel出力時にPNG可逆圧縮の「標準 (-o 2)」または「強め (-o 4)�
 
 ### オプションの外部ツール
 
-- **Oxipng**：[公式リリース](https://github.com/oxipng/oxipng/releases) の Windows 用実行ファイル。依存ライブラリのライセンス確認が完了するまで、1.8.0の開発版では同梱しません。公式版を別途取得して使用できます。
-- **pngquant**：[公式サイト](https://pngquant.org/) から Windows 用バイナリを利用者自身で取得し、`pngquant.exe` と付属のライセンスを ScreenInk.exe と同じフォルダーに配置してください。ScreenInkでは配布・自動ダウンロードせず、単独のコマンドラインアプリとして呼び出します。
-- ソースからビルドした場合も、必要な実行ファイルを ScreenInk.exe と同じフォルダーに配置します。PATHは検索しません。信頼できる公式配布元のファイルのみ使用してください。Excel出力設定を開き直すと検出状況が更新されます。
+- **Oxipng**：[公式リリース](https://github.com/oxipng/oxipng/releases) から Windows 用バイナリを利用者自身で取得し、`oxipng.exe` と付属のライセンスを ScreenInk.exe と同じフォルダーに配置してください。
+- **pngquant**：[公式サイト](https://pngquant.org/) から Windows 用バイナリを利用者自身で取得し、`pngquant.exe` と付属のライセンスを ScreenInk.exe と同じフォルダーに配置してください。
+- どちらもScreenInkには同梱・自動ダウンロードせず、独立したコマンドラインアプリとして呼び出します。ソースからビルドした場合も、必要な実行ファイルを ScreenInk.exe と同じフォルダーに配置します。PATHは検索しません。信頼できる公式配布元のファイルのみ使用してください。Excel出力設定を開き直すと検出状況が更新されます。
 
 「一括操作」から、チェックした履歴画像を個別のPNGとしてフォルダーに保存したり、まとめて削除したりできます。同名の保存済みファイルがある場合は連番付きの名前で保存します。削除前には対象件数が表示されます。
 
@@ -172,4 +172,4 @@ msbuild source\ScreenInk.csproj /t:Build /p:Configuration=Release
 
 ## ライセンス
 
-ScreenInk本体は [MITライセンス](LICENSE.txt) で公開しています。外部ツールはそれぞれ固有のライセンスが適用されます。Oxipngの依存ライブラリの確認資料は [licenses/oxipng-audit](licenses/oxipng-audit/) を参照してください。[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) をご確認ください。
+ScreenInk本体は [MITライセンス](LICENSE.txt) で公開しています。外部ツールはそれぞれ固有のライセンスが適用されます。Oxipngとpngquantは再配布しません。将来同梱を検討する場合のOxipng依存ライブラリの確認資料は [licenses/oxipng-audit](licenses/oxipng-audit/) を参照してください。[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) をご確認ください。

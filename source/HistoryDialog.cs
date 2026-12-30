@@ -156,7 +156,7 @@ namespace ScreenInk
             options.Controls.Add(quantHint);
             options.Controls.Add(Ui.Row(Ui.Text("PNG可逆圧縮"),compression,Ui.Text(hasOxi ? "利用可能" : "未検出",9)));
             var oxiHint=Ui.Text(hasOxi ? "Oxipng：画質を変えずに容量を削減します。" :
-                "oxipng.exe がない場合は可逆圧縮をせずに出力します。",9);
+                "oxipng.exe を別途取得し、ScreenInk.exe と同じフォルダーに配置してください。",9);
             oxiHint.MaximumSize=new Size(386,0);
             oxiHint.ForeColor=Ui.Muted;
             options.Controls.Add(oxiHint);

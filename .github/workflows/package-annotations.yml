@@ -1566,11 +1566,14 @@ jobs:
       - name: Stage portable package
         shell: powershell
         run: |
+          if (Test-Path outputs) { Remove-Item outputs -Recurse -Force }
           New-Item -ItemType Directory -Path outputs -Force | Out-Null
-          # Do not redistribute Oxipng until its compiled dependency notices
-          # have been audited. The pinned binary above is used only for CI tests.
+          # Both compressors are independently obtained by users; the pinned Oxipng above is for tests only.
           Copy-Item source/bin/Release/ScreenInk.exe, README.md, LICENSE.txt, THIRD-PARTY-NOTICES.txt -Destination outputs
-          if (Test-Path outputs/pngquant.exe) { throw 'pngquant must not be packaged.' }
+          if ((Test-Path outputs/pngquant.exe) -or (Test-Path outputs/oxipng.exe)) { throw 'Optional executables must not be packaged.' }
+          $expected = @('LICENSE.txt','README.md','ScreenInk.exe','THIRD-PARTY-NOTICES.txt')
+          $actual = @(Get-ChildItem outputs -File -Recurse | ForEach-Object { $_.Name } | Sort-Object)
+          if (($actual -join '|') -cne ($expected -join '|')) { throw 'Unexpected files in portable distribution.' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ScreenInk-Windows
