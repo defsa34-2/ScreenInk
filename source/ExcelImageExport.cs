@@ -1,6 +1,5 @@
 using System;
 using System.Drawing;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -29,11 +28,10 @@ namespace ScreenInk
                 .ThenBy(entry=>entry.FilePath,StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
-        internal static void Write(string destination,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages,decimal rowPoints)
+        internal static string[] Write(string destination,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages,decimal rowPoints,int quantizationColors)
         {
             if (rowPoints<MinRowPoints || rowPoints>MaxRowPoints) throw new ArgumentOutOfRangeException(nameof(rowPoints));
-            if (compressionLevel!=0 && compressionLevel!=2 && compressionLevel!=4)
-                throw new ArgumentOutOfRangeException(nameof(compressionLevel));
+            var optimization=new PngOptimization(compressionLevel,quantizationColors);
             if (percent<1) throw new ArgumentOutOfRangeException(nameof(percent));
             if (entries.Length==0) throw new ArgumentException("出力する画像を選択してください。",nameof(entries));
 
@@ -43,10 +41,11 @@ namespace ScreenInk
             {
                 using (var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 using (var archive=new ZipArchive(stream,ZipArchiveMode.Create))
-                    WriteWorkbook(archive,InExportOrder(entries),percent,compressionLevel,resizeImages,rowPoints);
+                    WriteWorkbook(archive,InExportOrder(entries),percent,optimization,resizeImages,rowPoints);
 
                 if (File.Exists(destination)) File.Replace(temporary,destination,null);
                 else File.Move(temporary,destination);
+                return optimization.Warnings;
             }
             finally
             {
@@ -54,7 +53,7 @@ namespace ScreenInk
             }
         }
 
-        private static void WriteWorkbook(ZipArchive archive,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages,decimal rowPoints)
+        private static void WriteWorkbook(ZipArchive archive,CaptureHistoryEntry[] entries,int percent,PngOptimization optimization,bool resizeImages,decimal rowPoints)
         {
             var anchors=new XElement(Drawing+"wsDr",
                 new XAttribute(XNamespace.Xmlns+"xdr",Drawing),
@@ -68,7 +67,7 @@ namespace ScreenInk
                 var entry=entries[index];
                 string filename=Path.GetFileName(entry.FilePath);
                 string imagePart="image"+(index+1).ToString(CultureInfo.InvariantCulture)+".png";
-                Size size=EmbedImage(archive,entry.FilePath,imagePart,percent,compressionLevel,resizeImages);
+                Size size=EmbedImage(archive,entry.FilePath,imagePart,percent,optimization,resizeImages);
                 long width=ScaleDimension(size.Width,percent), height=ScaleDimension(size.Height,percent);
                 long imageRows=(long)Math.Ceiling(height/rowHeight);
                 if (imageRow+imageRows>MaxRows)
@@ -101,7 +100,7 @@ namespace ScreenInk
             WriteXml(archive,"xl/drawings/_rels/drawing1.xml.rels",imageLinks);
         }
 
-        private static Size EmbedImage(ZipArchive archive,string path,string imagePart,int percent,int compressionLevel,bool resizeImages)
+        private static Size EmbedImage(ZipArchive archive,string path,string imagePart,int percent,PngOptimization optimization,bool resizeImages)
         {
             try
             {
@@ -114,11 +113,11 @@ namespace ScreenInk
                         using (var output=archive.CreateEntry("xl/media/"+imagePart,CompressionLevel.NoCompression).Open())
                         {
                             if (resizeImages && percent<100)
-                                EmbedResizedImage(image,percent,compressionLevel,output);
+                                EmbedResizedImage(image,percent,optimization,output);
                             else
                             {
                                 source.Position=0;
-                                CopyPng(path,source,output,compressionLevel);
+                                optimization.Copy(source,output,image.Size);
                             }
                         }
                         return image.Size;
@@ -132,74 +131,24 @@ namespace ScreenInk
             }
         }
 
-        private static void EmbedResizedImage(Image original,int percent,int compressionLevel,Stream output)
+        private static void EmbedResizedImage(Image original,int percent,PngOptimization optimization,Stream output)
         {
             int width=Math.Max(1,(int)Math.Round(original.Width*percent/100d));
             int height=Math.Max(1,(int)Math.Round(original.Height*percent/100d));
-            string temporary=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".png");
-            try
+            using (var resized=new Bitmap(width,height,System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            using (var graphics=Graphics.FromImage(resized))
+            using (var attributes=new System.Drawing.Imaging.ImageAttributes())
+            using (var buffer=new MemoryStream())
             {
-                using (var resized=new Bitmap(width,height,System.Drawing.Imaging.PixelFormat.Format32bppArgb))
-                using (var graphics=Graphics.FromImage(resized))
-                using (var attributes=new System.Drawing.Imaging.ImageAttributes())
-                {
-                    graphics.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;
-                    graphics.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                    attributes.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY);
-                    graphics.DrawImage(original,new Rectangle(0,0,width,height),0,0,original.Width,original.Height,
-                        GraphicsUnit.Pixel,attributes);
-                    if (compressionLevel==0)
-                    {
-                        using (var buffer=new MemoryStream())
-                        {
-                            resized.Save(buffer,System.Drawing.Imaging.ImageFormat.Png);
-                            buffer.Position=0;
-                            buffer.CopyTo(output);
-                        }
-                        return;
-                    }
-                    resized.Save(temporary,System.Drawing.Imaging.ImageFormat.Png);
-                }
-                using (var png=File.OpenRead(temporary)) CopyPng(temporary,png,output,compressionLevel);
+                graphics.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                graphics.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                attributes.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY);
+                graphics.DrawImage(original,new Rectangle(0,0,width,height),0,0,original.Width,original.Height,
+                    GraphicsUnit.Pixel,attributes);
+                resized.Save(buffer,System.Drawing.Imaging.ImageFormat.Png);
+                buffer.Position=0;
+                optimization.Copy(buffer,output,resized.Size);
             }
-            finally { if (File.Exists(temporary)) File.Delete(temporary); }
-        }
-
-        private static void CopyPng(string path,Stream original,Stream output,int compressionLevel)
-        {
-            if (compressionLevel==0)
-            {
-                original.CopyTo(output);
-                return;
-            }
-            string executable=Path.Combine(Path.GetDirectoryName(typeof(ExcelImageExport).Assembly.Location),"oxipng.exe");
-            if (!File.Exists(executable))
-                throw new IOException("oxipng.exe が見つかりません。配布ZIPを展開して使用してください。");
-            string optimized=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".png");
-            try
-            {
-                var start=new ProcessStartInfo(executable,"-o "+compressionLevel.ToString(CultureInfo.InvariantCulture)+" --quiet --out \""+optimized+"\" -- \""+path+"\"")
-                { UseShellExecute=false,CreateNoWindow=true };
-                using (var process=Process.Start(start))
-                {
-                    if (!process.WaitForExit(120000))
-                    {
-                        process.Kill();
-                        process.WaitForExit();
-                        throw new IOException("PNGの圧縮がタイムアウトしました。");
-                    }
-                    if (process.ExitCode!=0)
-                        throw new IOException("OxipngでPNGを圧縮できませんでした。終了コード: "+process.ExitCode);
-                }
-                if (File.Exists(optimized) && new FileInfo(optimized).Length<original.Length)
-                {
-                    using (var stream=File.OpenRead(optimized)) stream.CopyTo(output);
-                }
-                else original.CopyTo(output);
-            }
-            catch (System.ComponentModel.Win32Exception ex)
-            { throw new IOException("Oxipngを起動できませんでした。",ex); }
-            finally { if (File.Exists(optimized)) File.Delete(optimized); }
         }
 
         private static long ScaleDimension(int pixels,int percent)

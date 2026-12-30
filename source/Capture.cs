@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -900,7 +901,7 @@ namespace ScreenInk
             var entries=CheckedExcelEntries();
             if (entries.Length==0) return;
             int percent;
-            int compressionLevel;
+            int compressionLevel,quantizationColors;
             bool resizeImages;
             decimal rowHeight;
             using (var scale=new ExcelScaleDialog(theme))
@@ -908,6 +909,7 @@ namespace ScreenInk
                 if (scale.ShowDialog(this)!=DialogResult.OK) return;
                 percent=scale.Percent;
                 compressionLevel=scale.CompressionLevel;
+                quantizationColors=scale.QuantizationColors;
                 resizeImages=scale.ResizeImages;
                 rowHeight=scale.RowHeight;
             }
@@ -922,17 +924,18 @@ namespace ScreenInk
                     ShowError("拡張子は .xlsx を指定してください。");
                     return;
                 }
-                SaveHistoryExcel(dialog.FileName,entries,percent,compressionLevel,resizeImages,rowHeight);
+                SaveHistoryExcel(dialog.FileName,entries,percent,compressionLevel,resizeImages,rowHeight,quantizationColors);
             }
         }
 
-        private void SaveHistoryExcel(string filename,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages,decimal rowHeight)
+        private void SaveHistoryExcel(string filename,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages,decimal rowHeight,int quantizationColors)
         {
+            string[] warnings;
             try
             {
                 IntPtr previousCursor=Native.SetCursor(Cursors.WaitCursor.Handle);
                 UseWaitCursor=true;
-                try { ExcelImageExport.Write(filename,entries,percent,compressionLevel,resizeImages,rowHeight); }
+                try { warnings=ExcelImageExport.Write(filename,entries,percent,compressionLevel,resizeImages,rowHeight,quantizationColors); }
                 finally
                 {
                     UseWaitCursor=false;
@@ -945,9 +948,10 @@ namespace ScreenInk
                 return;
             }
 
-            status.Text="Excelに出力しました。  "+filename;
-            HistoryDialog.Show(this,theme,"Excelに出力しました（"+entries.Length+"件）。\n\n"+filename,
-                "Excel出力完了",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            status.Text=(warnings.Length==0 ? "Excelに出力しました。  " : "一部の圧縮を省略してExcelに出力しました。  ")+filename;
+            string warning=warnings.Length==0 ? "" : "\n\n"+string.Join("\n",warnings.Distinct().Take(5));
+            HistoryDialog.Show(this,theme,"Excelに出力しました（"+entries.Length+"件）。\n\n"+filename+warning,
+                "Excel出力完了",MessageBoxButtons.OK,warnings.Length==0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
 
         private void ImportImageFolder(object sender,EventArgs e)
