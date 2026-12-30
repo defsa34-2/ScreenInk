@@ -1,0 +1,33 @@
+name: Collect Oxipng license review materials
+on:
+  push:
+    branches: [20261231_optional-png-tools]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Obtain pinned source and verify Cargo.lock
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $commit = '36f3ef8aac65ecf1761739ea2f2e530281f1312b'
+          $zip = Join-Path $env:RUNNER_TEMP 'oxipng-source.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'oxipng-source'
+          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/oxipng/oxipng/archive/$commit.zip" -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $root -Force
+          $upstream = Join-Path $root "oxipng-$commit"
+          $actual = [IO.File]::ReadAllText((Join-Path $upstream 'Cargo.lock')).Replace("`r`n","`n").TrimEnd()
+          $expected = [IO.File]::ReadAllText((Resolve-Path 'licenses/oxipng-audit/Cargo.lock').Path).Replace("`r`n","`n").TrimEnd()
+          if ($actual -cne $expected) { throw 'Upstream lockfile differs from the pinned review input.' }
+          python scripts/collect-oxipng-notices.py $upstream oxipng-review
+          if ($LASTEXITCODE -ne 0) { throw 'Could not collect crate notices.' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Oxipng-license-review
+          path: oxipng-review/
+          if-no-files-found: error
