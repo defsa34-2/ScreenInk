@@ -12,7 +12,7 @@ $oxi = Join-Path $release 'oxipng.exe'
 $backup = Join-Path $dir 'oxipng.exe'
 $quant = Join-Path $release 'pngquant.exe'
 if (Test-Path -LiteralPath $quant) { throw 'The real pngquant must not be staged with ScreenInk.' }
-$input = Join-Path $dir 'original.png'
+$inputPath = Join-Path $dir 'original.png'
 $bitmap = [Drawing.Bitmap]::new(96,96)
 try {
   $random = [Random]::new(42)
@@ -21,9 +21,9 @@ try {
       $bitmap.SetPixel($x,$y,[Drawing.Color]::FromArgb(255,$random.Next(256),$random.Next(256),$random.Next(256)))
     }
   }
-  $bitmap.Save($input,[Drawing.Imaging.ImageFormat]::Png)
+  $bitmap.Save($inputPath,[Drawing.Imaging.ImageFormat]::Png)
 } finally { $bitmap.Dispose() }
-$original = [IO.File]::ReadAllBytes($input)
+$original = [IO.File]::ReadAllBytes($inputPath)
 function Check-Optimization([int]$level,[int]$colors,[int]$expectedWarnings,[bool]$expectIdentical) {
   $context = [Activator]::CreateInstance($optimization,$flags,$null,[object[]]@($level,$colors),$null)
   $src = [IO.MemoryStream]::new($original)
@@ -44,7 +44,7 @@ function Check-Optimization([int]$level,[int]$colors,[int]$expectedWarnings,[boo
       throw 'The simulated indexed output should be smaller.'
     }
   } finally { $src.Dispose(); $dest.Dispose() }
-  if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($input)) -ne [Convert]::ToBase64String($original)) {
+  if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($inputPath)) -ne [Convert]::ToBase64String($original)) {
     throw 'History input was modified.'
   }
 }
