@@ -5,27 +5,28 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: oxipng-audit-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   audit:
-    runs-on: windows-2022
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Obtain pinned source and verify Cargo.lock
-        shell: powershell
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          $commit = '36f3ef8aac65ecf1761739ea2f2e530281f1312b'
-          $zip = Join-Path $env:RUNNER_TEMP 'oxipng-source.zip'
-          $root = Join-Path $env:RUNNER_TEMP 'oxipng-source'
-          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/oxipng/oxipng/archive/$commit.zip" -OutFile $zip
-          Expand-Archive -LiteralPath $zip -DestinationPath $root -Force
-          $upstream = Join-Path $root "oxipng-$commit"
-          $actual = [IO.File]::ReadAllText((Join-Path $upstream 'Cargo.lock')).Replace("`r`n","`n").TrimEnd()
-          $expected = [IO.File]::ReadAllText((Resolve-Path 'licenses/oxipng-audit/Cargo.lock').Path).Replace("`r`n","`n").TrimEnd()
-          if ($actual -cne $expected) { throw 'Upstream lockfile differs from the pinned review input.' }
-          python scripts/collect-oxipng-notices.py $upstream oxipng-review
-          if ($LASTEXITCODE -ne 0) { throw 'Could not collect crate notices.' }
+          set -euo pipefail
+          commit=36f3ef8aac65ecf1761739ea2f2e530281f1312b
+          archive="$RUNNER_TEMP/oxipng-source.zip"
+          root="$RUNNER_TEMP/oxipng-source"
+          curl --fail --location --retry 3 "https://github.com/oxipng/oxipng/archive/$commit.zip" -o "$archive"
+          unzip -q "$archive" -d "$root"
+          upstream="$root/oxipng-$commit"
+          diff -u licenses/oxipng-audit/Cargo.lock "$upstream/Cargo.lock"
+          cargo --version
+          python3 scripts/collect-oxipng-notices.py "$upstream" oxipng-review
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Oxipng-license-review
