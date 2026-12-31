@@ -351,11 +351,13 @@ namespace ScreenInk
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,54));
-            var imagePanel=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Margin=Padding.Empty,
+            var imagePanel=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Margin=Padding.Empty,
                 BackColor=theme.Surface };
             imagePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             imagePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,44));
             imagePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,44));
+            // Reserve a dedicated row so toolbar children and partial repaints cannot cover the preview separator.
+            imagePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,1));
             imagePanel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             imagePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,47));
             viewport=new PreviewInkViewport(bitmap) { Dock=DockStyle.Fill, Margin=Padding.Empty };
@@ -495,7 +497,6 @@ namespace ScreenInk
             penToolbar.AutoSize=false;
             penToolbar.Dock=DockStyle.Fill;
             penToolbar.Padding=new Padding(10,0,8,3);
-            penToolbar.Paint+=(sender,e)=>theme.Separator(e.Graphics,penToolbar.ClientRectangle,false);
             editState.ForeColor=Color.SaddleBrown;
             editState.AutoSize=false;
             editState.Size=new Size(TextRenderer.MeasureText("未保存の編集",editState.Font).Width+10,24);
@@ -524,7 +525,8 @@ namespace ScreenInk
             };
             panes.Panel1.Controls.Add(historyPanel);
             panes.Panel2.Controls.Add(imagePanel);
-            imagePanel.Controls.Add(viewport,0,2);
+            imagePanel.Controls.Add(new Panel { Dock=DockStyle.Fill, Margin=Padding.Empty, BackColor=theme.Border },0,2);
+            imagePanel.Controls.Add(viewport,0,3);
             layout.Controls.Add(panes,0,0);
             string initialStatus=bmp==null ? "撮影するか、過去のフォルダーを追加してください。" : result;
             if (selectedEntry!=null && string.IsNullOrEmpty(initialStatus)) initialStatus=HistoryStatus(selectedEntry);
@@ -549,7 +551,7 @@ namespace ScreenInk
             singleImageTools.WrapContents=false;
             imageActions.Controls.Add(singleImageTools,2,0);
             imageActions.Paint+=(sender,e)=>theme.Separator(e.Graphics,imageActions.ClientRectangle,true);
-            imagePanel.Controls.Add(imageActions,0,3);
+            imagePanel.Controls.Add(imageActions,0,4);
 
             excelButton=theme.Button("Excelに出力…",ExportHistoryToExcel,true);
             excelButton.Name="exportHistoryToExcel";
