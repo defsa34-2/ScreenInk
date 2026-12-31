@@ -2,7 +2,9 @@ name: Package ScreenInk for Windows
 
 on:
   push:
-    branches: [main, screenink-drawing, screenink-shortcuts, screenink-mouse-menu, screenink-shortcut-preview, screenink-capture-history, screenink-history-delete, 20261223_capture-history-management, 20261225_preview-image-drop, 20261226_excel-png-compression, 20261231_optional-png-tools]
+    branches: ['**']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
