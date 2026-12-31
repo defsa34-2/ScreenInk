@@ -8,3 +8,6 @@
 settings.xml
 settings.xml.*.bak
 ScreenInk.log*
+
+oxipng.exe
+pngquant.exe

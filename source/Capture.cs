@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -350,11 +351,13 @@ namespace ScreenInk
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,54));
-            var imagePanel=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Margin=Padding.Empty,
+            var imagePanel=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Margin=Padding.Empty,
                 BackColor=theme.Surface };
             imagePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             imagePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,44));
             imagePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,44));
+            // Reserve a dedicated row so toolbar children and partial repaints cannot cover the preview separator.
+            imagePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,1));
             imagePanel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             imagePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,47));
             viewport=new PreviewInkViewport(bitmap) { Dock=DockStyle.Fill, Margin=Padding.Empty };
@@ -494,7 +497,6 @@ namespace ScreenInk
             penToolbar.AutoSize=false;
             penToolbar.Dock=DockStyle.Fill;
             penToolbar.Padding=new Padding(10,0,8,3);
-            penToolbar.Paint+=(sender,e)=>theme.Separator(e.Graphics,penToolbar.ClientRectangle,false);
             editState.ForeColor=Color.SaddleBrown;
             editState.AutoSize=false;
             editState.Size=new Size(TextRenderer.MeasureText("未保存の編集",editState.Font).Width+10,24);
@@ -523,7 +525,8 @@ namespace ScreenInk
             };
             panes.Panel1.Controls.Add(historyPanel);
             panes.Panel2.Controls.Add(imagePanel);
-            imagePanel.Controls.Add(viewport,0,2);
+            imagePanel.Controls.Add(new Panel { Dock=DockStyle.Fill, Margin=Padding.Empty, BackColor=theme.Border },0,2);
+            imagePanel.Controls.Add(viewport,0,3);
             layout.Controls.Add(panes,0,0);
             string initialStatus=bmp==null ? "撮影するか、過去のフォルダーを追加してください。" : result;
             if (selectedEntry!=null && string.IsNullOrEmpty(initialStatus)) initialStatus=HistoryStatus(selectedEntry);
@@ -548,7 +551,7 @@ namespace ScreenInk
             singleImageTools.WrapContents=false;
             imageActions.Controls.Add(singleImageTools,2,0);
             imageActions.Paint+=(sender,e)=>theme.Separator(e.Graphics,imageActions.ClientRectangle,true);
-            imagePanel.Controls.Add(imageActions,0,3);
+            imagePanel.Controls.Add(imageActions,0,4);
 
             excelButton=theme.Button("Excelに出力…",ExportHistoryToExcel,true);
             excelButton.Name="exportHistoryToExcel";
@@ -900,7 +903,7 @@ namespace ScreenInk
             var entries=CheckedExcelEntries();
             if (entries.Length==0) return;
             int percent;
-            int compressionLevel;
+            int compressionLevel,quantizationColors;
             bool resizeImages;
             decimal rowHeight;
             using (var scale=new ExcelScaleDialog(theme))
@@ -908,6 +911,7 @@ namespace ScreenInk
                 if (scale.ShowDialog(this)!=DialogResult.OK) return;
                 percent=scale.Percent;
                 compressionLevel=scale.CompressionLevel;
+                quantizationColors=scale.QuantizationColors;
                 resizeImages=scale.ResizeImages;
                 rowHeight=scale.RowHeight;
             }
@@ -922,17 +926,18 @@ namespace ScreenInk
                     ShowError("拡張子は .xlsx を指定してください。");
                     return;
                 }
-                SaveHistoryExcel(dialog.FileName,entries,percent,compressionLevel,resizeImages,rowHeight);
+                SaveHistoryExcel(dialog.FileName,entries,percent,compressionLevel,resizeImages,rowHeight,quantizationColors);
             }
         }
 
-        private void SaveHistoryExcel(string filename,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages,decimal rowHeight)
+        private void SaveHistoryExcel(string filename,CaptureHistoryEntry[] entries,int percent,int compressionLevel,bool resizeImages,decimal rowHeight,int quantizationColors)
         {
+            string[] warnings;
             try
             {
                 IntPtr previousCursor=Native.SetCursor(Cursors.WaitCursor.Handle);
                 UseWaitCursor=true;
-                try { ExcelImageExport.Write(filename,entries,percent,compressionLevel,resizeImages,rowHeight); }
+                try { warnings=ExcelImageExport.Write(filename,entries,percent,compressionLevel,resizeImages,rowHeight,quantizationColors); }
                 finally
                 {
                     UseWaitCursor=false;
@@ -945,9 +950,10 @@ namespace ScreenInk
                 return;
             }
 
-            status.Text="Excelに出力しました。  "+filename;
-            HistoryDialog.Show(this,theme,"Excelに出力しました（"+entries.Length+"件）。\n\n"+filename,
-                "Excel出力完了",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            status.Text=(warnings.Length==0 ? "Excelに出力しました。  " : "一部の圧縮を省略してExcelに出力しました。  ")+filename;
+            string warning=warnings.Length==0 ? "" : "\n\n"+string.Join("\n",warnings.Distinct().Take(5));
+            HistoryDialog.Show(this,theme,"Excelに出力しました（"+entries.Length+"件）。\n\n"+filename+warning,
+                "Excel出力完了",MessageBoxButtons.OK,warnings.Length==0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
 
         private void ImportImageFolder(object sender,EventArgs e)

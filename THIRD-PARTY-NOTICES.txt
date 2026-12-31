@@ -1,0 +1,30 @@
+ScreenInk – optional external software notices
+
+ScreenInk itself is MIT licensed (LICENSE.txt).
+Neither Oxipng nor pngquant is distributed, bundled or automatically
+downloaded by ScreenInk v1.8.0 or later. Users may install the independent
+executables from their respective official distribution sources and are
+responsible for following the license terms applicable to those packages.
+ScreenInk communicates only using ordinary image files and command-line
+arguments; both executables are optional.
+
+Oxipng (optional; not included or downloaded by ScreenInk)
+  Copyright (c) 2016 Joshua Holmer
+  License: MIT (compiled dependencies have their own licenses).
+  Project: https://github.com/oxipng/oxipng
+  Official releases: https://github.com/oxipng/oxipng/releases
+  CI tests use the pinned official v10.2.1 Windows binary, for testing only.
+  Obtain the executable and the accompanying notices directly from the
+  official distribution source. For a preliminary dependency review,
+  see licenses/oxipng-audit in the ScreenInk source repository.
+
+pngquant (optional; not included or downloaded by ScreenInk)
+  Developed by Kornel Lesinski and contributors, based on work by
+  Greg Roelofs and Jef Poskanzer.
+  License: GPL-3.0-or-later or separate commercial license;
+  additional copyright notices for older code apply.
+  Project: https://pngquant.org/
+  License: https://pngquant.org/licensing.html
+  Source: https://github.com/kornelski/pngquant
+  Obtain the executable and its accompanying notices directly from the
+  official distribution source.

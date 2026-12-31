@@ -50,7 +50,7 @@ namespace ScreenInk
             actions.Paint+=(sender,e)=>theme.Separator(e.Graphics,actions.ClientRectangle,true);
             Controls.Add(body);
             Controls.Add(actions);
-            ClientSize=new Size(width,Math.Min(height,280)+actions.Height);
+            ClientSize=new Size(width,Math.Min(height,input==null ? 280 : 460)+actions.Height);
         }
 
         private static Label AddText(FlowLayoutPanel body,string text,int width,int size,Color color,bool bold=false)
@@ -119,42 +119,63 @@ namespace ScreenInk
     {
         private readonly NumericUpDown scale,rowHeight;
         internal decimal RowHeight { get { return rowHeight.Value; } }
-        private readonly ComboBox compression;
+        private readonly ComboBox compression,quantization;
         private readonly CheckBox resize;
-        internal int CompressionLevel { get { return compression.SelectedIndex==2 ? 4 : compression.SelectedIndex==1 ? 2 : 0; } }
+        internal int CompressionLevel { get { return !compression.Enabled ? 0 : compression.SelectedIndex==2 ? 4 : compression.SelectedIndex==1 ? 2 : 0; } }
+        internal int QuantizationColors { get { return !quantization.Enabled ? 0 : quantization.SelectedIndex==1 ? 256 : quantization.SelectedIndex==2 ? 128 : quantization.SelectedIndex==3 ? 64 : 0; } }
         internal bool ResizeImages { get { return resize.Checked && Percent<100; } }
         internal int Percent { get { return (int)scale.Value; } }
 
         internal ExcelScaleDialog(HistoryUi theme)
             : this(theme,new NumericUpDown { Minimum=1,Maximum=int.MaxValue,Value=100,Width=96,AccessibleName="出力倍率 (%)" },
-                new ComboBox { Width=146,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="PNGの可逆圧縮" },
+                new ComboBox { Width=146,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="PNGの可逆圧縮",Name="compression" },
+                new ComboBox { Width=146,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="PNGの減色",Name="quantization" },
                 new CheckBox { Text="貼り付け倍率に合わせて画像も縮小する",AutoSize=true,Anchor=AnchorStyles.Left },
                 new NumericUpDown { Minimum=ExcelImageExport.MinRowPoints,Maximum=ExcelImageExport.MaxRowPoints,
                     Value=ExcelImageExport.DefaultRowPoints,DecimalPlaces=2,Increment=0.25m,Width=96,AccessibleName="行の高さ (pt)" }) { }
 
-        private static Control ExportOptions(NumericUpDown scale,ComboBox compression,CheckBox resize,NumericUpDown rowHeight)
+        private static Control ExportOptions(NumericUpDown scale,ComboBox compression,ComboBox quantization,CheckBox resize,NumericUpDown rowHeight)
         {
             var options=new FlowLayoutPanel { FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoSize=true };
-            options.Controls.Add(Ui.Row(Ui.Text("倍率"),scale,Ui.Text("%"),Ui.Text("PNG圧縮"),compression));
+            options.Controls.Add(Ui.Row(Ui.Text("倍率"),scale,Ui.Text("%")));
             options.Controls.Add(resize);
             options.Controls.Add(Ui.Row(Ui.Text("行の高さ"),rowHeight,Ui.Text("pt")));
             var rowHeightHint=Ui.Text("出力先のExcelシートの1行の高さです。画像間の空行計算に使います。",9);
             rowHeightHint.ForeColor=Ui.Muted;
             rowHeightHint.MaximumSize=new Size(435,0);
             options.Controls.Add(rowHeightHint);
+            bool hasQuant=ExternalPngTools.IsAvailable(ExternalPngTools.Pngquant);
+            bool hasOxi=ExternalPngTools.IsAvailable(ExternalPngTools.Oxipng);
+            quantization.Enabled=hasQuant;
+            compression.Enabled=hasOxi;
+            options.Controls.Add(Ui.Row(Ui.Text("PNG減色"),quantization,Ui.Text(hasQuant ? "利用可能" : "未検出",9)));
+            var quantHint=Ui.Text(hasQuant ? "pngquant：減色すると画像の色が変わる場合があります。" :
+                "pngquant.exe を別途取得し、ScreenInk.exe と同じフォルダーに配置してください。",9);
+            quantHint.MaximumSize=new Size(386,0);
+            quantHint.ForeColor=Ui.Muted;
+            options.Controls.Add(quantHint);
+            options.Controls.Add(Ui.Row(Ui.Text("PNG可逆圧縮"),compression,Ui.Text(hasOxi ? "利用可能" : "未検出",9)));
+            var oxiHint=Ui.Text(hasOxi ? "Oxipng：画質を変えずに容量を削減します。" :
+                "oxipng.exe を別途取得し、ScreenInk.exe と同じフォルダーに配置してください。",9);
+            oxiHint.MaximumSize=new Size(386,0);
+            oxiHint.ForeColor=Ui.Muted;
+            options.Controls.Add(oxiHint);
             return options;
         }
 
-        private ExcelScaleDialog(HistoryUi theme,NumericUpDown scale,ComboBox compression,CheckBox resize,NumericUpDown rowHeight)
-            : base(theme,"Excel出力","画像の出力倍率","すべての画像に同じ倍率を適用します。100%は原寸です。",
-                input:ExportOptions(scale,compression,resize,rowHeight))
+        private ExcelScaleDialog(HistoryUi theme,NumericUpDown scale,ComboBox compression,ComboBox quantization,CheckBox resize,NumericUpDown rowHeight)
+            : base(theme,"Excel出力","Excel出力設定","すべての画像に同じ倍率を適用します。100%は原寸です。",
+                input:ExportOptions(scale,compression,quantization,resize,rowHeight))
         {
             this.scale=scale;
             this.compression=compression;
+            this.quantization=quantization;
             this.resize=resize;
             this.rowHeight=rowHeight;
             compression.Items.AddRange(new object[] { "なし","標準 (-o 2)","強め (-o 4)" });
             compression.SelectedIndex=0;
+            quantization.Items.AddRange(new object[] { "なし","256色","128色","64色" });
+            quantization.SelectedIndex=0;
             resize.Enabled=scale.Value<100;
             scale.ValueChanged+=delegate { resize.Enabled=scale.Value<100; };
             var next=theme.Button("次へ",null,primary:true);

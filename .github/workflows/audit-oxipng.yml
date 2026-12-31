@@ -1,0 +1,32 @@
+name: Collect Oxipng license review materials
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: oxipng-audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Obtain pinned source and verify Cargo.lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=36f3ef8aac65ecf1761739ea2f2e530281f1312b
+          archive="$RUNNER_TEMP/oxipng-source.zip"
+          root="$RUNNER_TEMP/oxipng-source"
+          curl --fail --location --retry 3 "https://github.com/oxipng/oxipng/archive/$commit.zip" -o "$archive"
+          unzip -q "$archive" -d "$root"
+          upstream="$root/oxipng-$commit"
+          diff -u licenses/oxipng-audit/Cargo.lock "$upstream/Cargo.lock"
+          cargo --version
+          python3 scripts/collect-oxipng-notices.py "$upstream" oxipng-review
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Oxipng-license-review
+          path: oxipng-review/
+          if-no-files-found: error
